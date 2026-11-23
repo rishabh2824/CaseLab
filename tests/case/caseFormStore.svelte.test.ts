@@ -55,7 +55,7 @@ describe("a case that fails to load", () => {
 
 		expect(form.loadError).toBe("Failed to load case for editing.");
 		expect(form.isLoading).toBe(false);
-		expect(form.ownerAdminId).toBeNull();
+		expect(form.draft.ownerAdminId).toBeNull();
 	});
 
 	// Tests that a failed template load is reported with its own message.
@@ -113,7 +113,7 @@ describe("a case that fails to load", () => {
 
 		expect(form.loadError).toBe("");
 		expect(form.draft.name).toBe("Sterling");
-		expect(form.ownerAdminId).toBe("admin-1");
+		expect(form.draft.ownerAdminId).toBe("admin-1");
 	});
 });
 

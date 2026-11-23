@@ -48,6 +48,14 @@ export class CaseGraph {
 		);
 	}
 
+	// The other personas that would go with this one: those the student can only reach through it.
+	removedWith(personaId: string): Persona[] {
+		const removed = this.removalSet(personaId);
+		return this.personas.filter(
+			(persona) => persona.id !== personaId && removed.has(persona.id),
+		);
+	}
+
 	// Removes a persona, the referrals touching it and everyone reachable only through it.
 	removePersona(personaId: string): void {
 		this.#applyRemoval(this.removalSet(personaId));

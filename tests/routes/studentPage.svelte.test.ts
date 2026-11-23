@@ -1,28 +1,13 @@
-import type { FunctionReturnType } from "convex/server";
-import { toast } from "svelte-sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
-import { api } from "#convex/api.js";
 import type { Id } from "#convex/dataModel.js";
 import { MAX_MESSAGE_WORDS } from "#shared/rules.js";
-import { downloadBlob } from "../../src/lib/download.js";
 import { session } from "../../src/lib/session.svelte.js";
 import type { RunStore } from "../../src/lib/student/run.svelte.js";
 import type { ChatMessage } from "../../src/lib/types.js";
 import StudentPage from "../../src/routes/(app)/student/+page.svelte";
-import { convexFake } from "../support/convexFake.svelte.js";
 import { makeContact, makeSharedFile } from "../support/factories.js";
-
-const exportRun = convexFake.clientQuery(api.runs.exportRun);
-
-// Builds the export result the page turns into a PDF.
-const exportOf = (
-	personas: FunctionReturnType<typeof api.runs.exportRun>["personas"],
-) => ({
-	case: { id: "case-1" as Id<"cases">, name: "Sterling Industries" },
-	personas,
-});
 
 // The run-store members the student page uses; the fake below must keep providing them.
 type PageRunStore = Pick<
@@ -45,6 +30,10 @@ type PageRunStore = Pick<
 	| "sendMessage"
 	| "setNotes"
 	| "endSimulation"
+	| "isExporting"
+	| "canExportPdf"
+	| "exportPdf"
+	| "preloadPdf"
 >;
 
 // A stand-in for the run store whose fields the page reads reactively.
@@ -84,6 +73,13 @@ class FakeRun implements PageRunStore {
 		this.notes = value;
 	});
 	endSimulation = vi.fn();
+	isExporting = $state(false);
+	exportPdf = vi.fn();
+	preloadPdf = vi.fn();
+
+	get canExportPdf() {
+		return Boolean(session.runId) && !this.isExporting;
+	}
 }
 
 let run: FakeRun;
@@ -107,8 +103,6 @@ vi.mock("../../src/lib/student/run.svelte.js", () => ({
 	createRunStore: () => run,
 }));
 
-vi.mock("../../src/lib/download.js", () => ({ downloadBlob: vi.fn() }));
-
 const messageBox = () => page.getByPlaceholder("Type your message...");
 const sendButton = () => page.getByRole("button", { name: "Send" });
 const exportButton = () => page.getByRole("button", { name: "Export PDF" });
@@ -122,7 +116,6 @@ beforeEach(() => {
 	run.contacts = [
 		makeDisplayContact({ id: "mary", name: "Mary Chen", role: "CFO" }),
 	];
-	vi.mocked(downloadBlob).mockReset();
 	session.startRun({ runId: "run-1", startTime: Date.now() });
 	scrollTo = vi.spyOn(Element.prototype, "scrollTo");
 	scrollIntoView = vi.spyOn(Element.prototype, "scrollIntoView");
@@ -249,8 +242,8 @@ describe("chat pane", () => {
 	// Tests that messages are rendered in order.
 	it("renders the history in order", async () => {
 		run.activeMessages = [
-			{ role: "user", content: "Hi Mary" },
-			{ role: "assistant", content: "Hello." },
+			{ role: "user", content: "Hi Mary", sentAt: 0 },
+			{ role: "assistant", content: "Hello.", sentAt: 0 },
 		];
 		await render(StudentPage);
 		await expect.element(page.getByText("Hi Mary")).toBeVisible();
@@ -266,7 +259,7 @@ describe("chat pane", () => {
 
 	// Tests that a new message scrolls only the chat box, never the page, which jumps on narrow screens.
 	it("scrolls the chat box to the newest message without scrolling the page", async () => {
-		run.activeMessages = [{ role: "user", content: "Hi Mary" }];
+		run.activeMessages = [{ role: "user", content: "Hi Mary", sentAt: 0 }];
 		await render(StudentPage);
 
 		await vi.waitFor(() => expect(scrollTo).toHaveBeenCalled());
@@ -278,7 +271,9 @@ describe("chat pane", () => {
 
 	// Tests that the student's message shows in an otherwise empty chat while its reply is pending.
 	it("shows the student's message while its reply is pending", async () => {
-		run.activeMessages = [{ role: "user", content: "What vendor do we use?" }];
+		run.activeMessages = [
+			{ role: "user", content: "What vendor do we use?", sentAt: 0 },
+		];
 		run.isSending = true;
 		await render(StudentPage);
 		await expect
@@ -488,54 +483,23 @@ describe("authors", () => {
 	});
 });
 
-describe("PDF export", () => {
-	// Tests that the export fetches the run and downloads a PDF named chats.pdf.
-	it("builds and downloads the transcript", async () => {
-		exportRun.mockResolvedValue(
-			exportOf([
-				{
-					id: "mary",
-					name: "Mary Chen",
-					role: "CFO",
-					messages: [{ role: "user", content: "Hi" }],
-				},
-			]),
-		);
-		run.notes = "my notes";
+describe("PDF export button", () => {
+	// Tests that the button asks the run to export, and that the run does the work.
+	it("asks the run store to export the transcript", async () => {
 		await render(StudentPage);
 		await exportButton().click();
-		await vi.waitFor(() => expect(downloadBlob).toHaveBeenCalledOnce());
-		expect(exportRun).toHaveBeenCalledWith({ runId: "run-1" });
-		const [blob, filename] = vi.mocked(downloadBlob).mock.calls[0] as [
-			Blob,
-			string,
-		];
-		expect(filename).toBe("chats.pdf");
-		expect(blob.type).toBe("application/pdf");
-		await expect.element(exportButton()).toBeEnabled();
+
+		expect(run.exportPdf).toHaveBeenCalledOnce();
 	});
 
-	// Tests that a run with no personas still exports.
-	it("exports when the run has no personas", async () => {
-		exportRun.mockResolvedValue(exportOf([]));
+	// Tests that the button shows an export in progress and cannot be pressed again.
+	it("shows an export in progress and disables the button", async () => {
+		run.isExporting = true;
 		await render(StudentPage);
-		await exportButton().click();
-		await vi.waitFor(() => expect(downloadBlob).toHaveBeenCalledOnce());
-	});
 
-	// Tests that a failed export toasts and leaves the button usable again.
-	it("toasts and re-enables the button when the export fails", async () => {
-		vi.spyOn(console, "error").mockImplementation(() => {});
-		exportRun.mockRejectedValue(new Error("boom"));
-		await render(StudentPage);
-		await exportButton().click();
-		await vi.waitFor(() =>
-			expect(toast).toHaveBeenCalledWith(
-				"Unable to export PDF. Please try again.",
-			),
-		);
-		expect(downloadBlob).not.toHaveBeenCalled();
-		await expect.element(exportButton()).toBeEnabled();
+		await expect
+			.element(page.getByRole("button", { name: "Exporting…" }))
+			.toBeDisabled();
 	});
 
 	// Tests that export is unavailable without a run.
@@ -545,17 +509,11 @@ describe("PDF export", () => {
 		await expect.element(exportButton()).toBeDisabled();
 	});
 
-	// Tests that a second click while exporting does not start another export.
-	it("ignores a second click while an export is running", async () => {
-		let finish: (value: ReturnType<typeof exportOf>) => void = () => {};
-		exportRun.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+	// Tests that hovering the button loads the PDF code ahead of time.
+	it("preloads the PDF code when the button is hovered", async () => {
 		await render(StudentPage);
-		await exportButton().click();
-		await expect
-			.element(page.getByRole("button", { name: "Exporting…" }))
-			.toBeDisabled();
-		finish(exportOf([]));
-		await vi.waitFor(() => expect(downloadBlob).toHaveBeenCalledOnce());
-		expect(exportRun).toHaveBeenCalledOnce();
+		await exportButton().hover();
+
+		expect(run.preloadPdf).toHaveBeenCalled();
 	});
 });

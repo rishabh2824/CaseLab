@@ -9,8 +9,9 @@ import { goto } from "$app/navigation";
 import AdminsPage from "../../src/routes/(app)/admin/admins/+page.svelte";
 import { clientServerError } from "../support/convexClientErrors.js";
 import { convexFake } from "../support/convexFake.svelte.js";
+import { makeViewer } from "../support/factories.js";
 
-let viewer: { data?: { role: string }; isLoading: boolean };
+let viewer: ReturnType<typeof makeViewer>;
 
 vi.mock("#lib/adminViewer.js", () => ({
 	getViewerContext: () => viewer,
@@ -48,26 +49,19 @@ async function confirmDelete() {
 }
 
 beforeEach(() => {
-	viewer = { data: { role: "super" }, isLoading: false };
+	viewer = makeViewer("super");
 	convexFake.setQueryData(api.admins.listAll, [SUPER, ADMIN]);
 });
 
 describe("admins page access", () => {
 	// Tests that a non-super admin is bounced back to the admin home and sees nothing.
 	it("redirects a non-super admin to /admin", async () => {
-		viewer = { data: { role: "admin" }, isLoading: false };
+		viewer = makeViewer("admin");
 		await render(AdminsPage);
 		expect(goto).toHaveBeenCalledWith("/admin", { replaceState: true });
 		await expect
 			.element(page.getByText("Manage admins"))
 			.not.toBeInTheDocument();
-	});
-
-	// Tests that nobody is redirected before the viewer has loaded.
-	it("does not redirect while the viewer is still loading", async () => {
-		viewer = { data: undefined, isLoading: true };
-		await render(AdminsPage);
-		expect(goto).not.toHaveBeenCalled();
 	});
 
 	// Tests that a super admin sees the page.

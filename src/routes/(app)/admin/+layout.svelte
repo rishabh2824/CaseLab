@@ -6,9 +6,9 @@ import {
 import { getConvexClient, useQuery } from "convex-svelte";
 import type { Snippet } from "svelte";
 import { api } from "#convex/api.js";
-import { setViewerContext } from "#lib/adminViewer.js";
 import { authClient } from "#lib/auth-client.js";
 import AdminTopBar from "#lib/components/ui/AdminTopBar.svelte";
+import AdminViewerProvider from "#lib/components/ui/AdminViewerProvider.svelte";
 import { getErrorMessage } from "#lib/errors.js";
 import { goto } from "$app/navigation";
 
@@ -19,7 +19,6 @@ createSvelteAuthClient({ authClient, convexClient: getConvexClient() });
 
 const auth = useAuth();
 const viewer = useQuery(api.admins.viewer, {});
-setViewerContext(viewer);
 
 const OTT_EXCHANGE_GRACE_MS = 4000;
 const hasOttParam = new URLSearchParams(window.location.search).has("ott");
@@ -79,12 +78,12 @@ async function signOutNotAuthorized(): Promise<void> {
 </script>
 
 {#if authErrorParam === "unauthorized"}
-	<div class="flex h-screen flex-col items-center justify-center gap-3">
+	<div class="flex min-h-dvh flex-col items-center justify-center gap-3">
 		<p role="alert" class="text-sm font-medium text-brand">Your account is not authorized.</p>
 		<a href="/" class="text-sm underline">Back to the landing page</a>
 	</div>
 {:else if signInError}
-	<div class="flex h-screen flex-col items-center justify-center gap-3">
+	<div class="flex min-h-dvh flex-col items-center justify-center gap-3">
 		<p role="alert" class="text-sm font-medium text-brand">{signInError}</p>
 		<button type="button" onclick={retrySignIn} class="text-sm underline">
 			Try again
@@ -92,7 +91,7 @@ async function signOutNotAuthorized(): Promise<void> {
 	</div>
 {:else if auth.isAuthenticated && !auth.isLoading && !viewer.isLoading}
 	{#if viewer.error}
-		<div class="flex h-screen flex-col items-center justify-center gap-3">
+		<div class="flex min-h-dvh flex-col items-center justify-center gap-3">
 			<p role="alert" class="text-sm font-medium text-brand">
 				{getErrorMessage(viewer.error, "Something went wrong loading your admin account.")}
 			</p>
@@ -101,7 +100,7 @@ async function signOutNotAuthorized(): Promise<void> {
 			</button>
 		</div>
 	{:else if !viewer.data}
-		<div class="flex h-screen flex-col items-center justify-center gap-3">
+		<div class="flex min-h-dvh flex-col items-center justify-center gap-3">
 			<p role="alert" class="text-sm font-medium text-brand">Not authorized.</p>
 			<button type="button" onclick={signOutNotAuthorized} class="text-sm underline">
 				Sign out
@@ -109,14 +108,16 @@ async function signOutNotAuthorized(): Promise<void> {
 		</div>
 	{:else}
 		<!-- overflow-clip rather than overflow-hidden, which would stop the case editor's save bar from sticking. -->
-		<div class="relative min-h-screen overflow-clip bg-parchment">
-			<div class="absolute inset-x-0 top-0 h-1 bg-brand" aria-hidden="true"></div>
-			<AdminTopBar />
-			{@render children()}
-		</div>
+		<AdminViewerProvider admin={viewer.data}>
+			<div class="relative min-h-dvh overflow-clip bg-parchment">
+				<div class="absolute inset-x-0 top-0 h-1 bg-brand" aria-hidden="true"></div>
+				<AdminTopBar />
+				{@render children()}
+			</div>
+		</AdminViewerProvider>
 	{/if}
 {:else}
-	<div class="flex h-screen items-center justify-center">
+	<div class="flex min-h-dvh items-center justify-center">
 		<p role="status" class="text-sm text-stone-soft">Loading…</p>
 	</div>
 {/if}

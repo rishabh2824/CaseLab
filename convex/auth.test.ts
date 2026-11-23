@@ -1,12 +1,12 @@
 import type { GenericCtx } from "@convex-dev/better-auth";
 import { APIError } from "better-auth/api";
 import { describe, expect, it } from "vitest";
+import { newTestConvex } from "../tests/support/convexHelpers";
 import { internal } from "./_generated/api";
 import type { DataModel } from "./_generated/dataModel";
 import { createAuth } from "./auth";
-import { newTestConvex } from "./test.setup";
 
-type NewUser = { email?: string; name?: string | null };
+type NewUser = { email: string; name?: string | null };
 
 // Runs the sign-in hook Better Auth calls before it creates a user.
 async function runBeforeCreate(
@@ -54,15 +54,6 @@ describe("adminForSignIn", () => {
 });
 
 describe("sign-in authorization hook", () => {
-	// Tests that a Google account with no email is refused before any lookup.
-	it("rejects an account with no email as a bad request", async () => {
-		const t = newTestConvex();
-		const err = await rejection(t, { name: "No Email" });
-		expect(err).toBeInstanceOf(APIError);
-		expect(err?.status).toBe("BAD_REQUEST");
-		expect(err?.message).toBe("Google account has no email.");
-	});
-
 	// Tests that an account whose email is not on the admin roster is refused.
 	it("rejects an account that is not on the admin roster as unauthorized", async () => {
 		const t = newTestConvex();

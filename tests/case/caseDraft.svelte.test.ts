@@ -60,6 +60,21 @@ describe("CaseDraft", () => {
 		expect(draft.isDirty).toBe(false);
 	});
 
+	// Tests that listing the case's owner as a collaborator is a problem on the collaborators field, and that the viewer-as-owner case works for a new draft.
+	it("reports the owner listed as a collaborator", () => {
+		const draft = new CaseDraft();
+		draft.load(loadable(), { isEditMode: true });
+		expect(draft.issues).toEqual([]);
+
+		draft.collaborators = [
+			...draft.collaborators,
+			{ adminId: "admin-1" as Id<"admins">, access: "view" },
+		];
+		expect(draft.issues.map((issue) => issue.path)).toEqual([
+			casePath("collaborators"),
+		]);
+	});
+
 	// Tests that every kind of edit counts: fields, collaborators and the persona graph.
 	it.each([
 		["a case field", (d: CaseDraft) => (d.brief = "New brief")],
@@ -248,5 +263,42 @@ describe("CaseDraft", () => {
 			accessCode: submit.accessCode,
 			duration: submit.duration,
 		});
+	});
+});
+
+describe("CaseDraft collaborators", () => {
+	const ADMIN_3 = "admin-3" as Id<"admins">;
+
+	// Tests that selecting an admin adds them with edit access, and deselecting removes them.
+	it("adds an admin as an edit collaborator and removes them again", () => {
+		const draft = new CaseDraft();
+
+		draft.setCollaborator(ADMIN_3, true);
+		expect(draft.collaboratorAccess(ADMIN_3)).toBe("edit");
+
+		draft.setCollaborator(ADMIN_3, false);
+		expect(draft.collaboratorAccess(ADMIN_3)).toBeUndefined();
+	});
+
+	// Tests that access can be changed for a collaborator, and is ignored for someone who is not one.
+	it("changes a collaborator's access, and does nothing for a non-collaborator", () => {
+		const draft = new CaseDraft();
+		draft.setCollaborator(ADMIN_3, true);
+
+		draft.setCollaboratorAccess(ADMIN_3, "view");
+		expect(draft.collaboratorAccess(ADMIN_3)).toBe("view");
+
+		draft.setCollaboratorAccess("someone-else" as Id<"admins">, "view");
+		expect(draft.collaborators).toHaveLength(1);
+	});
+
+	// Tests that changes to collaborators make the draft dirty.
+	it("counts a collaborator change as an edit", () => {
+		const draft = new CaseDraft();
+		draft.markSaved();
+
+		draft.setCollaborator(ADMIN_3, true);
+
+		expect(draft.isDirty).toBe(true);
 	});
 });

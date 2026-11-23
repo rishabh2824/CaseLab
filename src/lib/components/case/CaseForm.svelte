@@ -32,7 +32,7 @@ const leaveGuard = new LeaveGuard(
 
 const adminsQuery = useQuery(api.admins.listAll, {});
 const allAdmins = $derived(adminsQuery.data ?? []);
-const viewerQuery = getViewerContext();
+const viewer = getViewerContext();
 
 let selectedPersonaId = $state<string | null>(null);
 let issuesOpen = $state(false);
@@ -47,9 +47,10 @@ $effect(() => {
 // A case shared with the viewer for reading only: every field is locked and there is nothing to save.
 const readOnly = $derived(isEditMode && !draft.canEdit);
 
-const effectiveOwnerId = $derived(
-	isEditMode ? form.ownerAdminId : (viewerQuery.data?._id ?? null),
-);
+// A new case, or a copy of a template, will be owned by the viewer. An existing case brings its saved owner when it loads.
+$effect(() => {
+	if (!isEditMode) draft.ownerAdminId = viewer.admin._id;
+});
 
 // While true every field is locked. The persona outline stays clickable so a view-only case can still be browsed.
 const locked = $derived(form.isSubmitting || form.isLoading || readOnly);
@@ -125,7 +126,6 @@ async function handleSubmit(event: SubmitEvent): Promise<void> {
 								{draft}
 								{allAdmins}
 								adminsLoading={adminsQuery.isLoading}
-								{effectiveOwnerId}
 							/>
 						</fieldset>
 					{/snippet}

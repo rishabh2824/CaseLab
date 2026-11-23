@@ -1,12 +1,18 @@
 import { describe, expect, it } from "vitest";
 import {
+	casePayload,
+	newTestConvex,
+	withAdmin,
+	withStranger,
+} from "../tests/support/convexHelpers";
+import {
 	caseStructure,
 	personaPayload,
+	referralEdge,
 	uniqueAccessCode,
 } from "../tests/support/factories";
 import { api } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
-import { newTestConvex, withAdmin, withStranger } from "./test.setup";
 
 type T = ReturnType<typeof newTestConvex>;
 
@@ -371,5 +377,120 @@ describe("a case that no longer exists", () => {
 			asUser.mutation(api.cases.deleteCase, { caseId }),
 		).rejects.toThrow("Case not found.");
 		expect(await t.run((ctx) => ctx.db.get("cases", caseId))).toBeNull();
+	});
+});
+
+describe("saving a case with a broken graph or collaborator list", () => {
+	// Tests that create refuses a payload whose structure cannot work, and nothing is stored.
+	it.each([
+		[
+			"a referral to a persona that does not exist",
+			{
+				personas: [personaPayload("A")],
+				referrals: [referralEdge("A", "ghost")],
+			},
+			/doesn't exist/,
+		],
+		[
+			"a referral from a persona that does not exist",
+			{
+				personas: [personaPayload("A")],
+				referrals: [referralEdge("ghost", "A")],
+			},
+			/doesn't exist/,
+		],
+		[
+			"two personas with the same id",
+			{ personas: [personaPayload("A"), personaPayload("A")], referrals: [] },
+			/same id/,
+		],
+		[
+			"the same referral twice",
+			{
+				personas: [personaPayload("A"), personaPayload("B")],
+				referrals: [referralEdge("A", "B"), referralEdge("A", "B")],
+			},
+			/same pair/,
+		],
+		[
+			"a loop of referrals",
+			{
+				personas: [personaPayload("A"), personaPayload("B")],
+				referrals: [referralEdge("A", "B"), referralEdge("B", "A")],
+			},
+			/cycle/i,
+		],
+	] as const)("create refuses %s", async (_label, structure, message) => {
+		const t = newTestConvex();
+		const { asUser } = await withAdmin(t);
+		await expect(
+			asUser.mutation(
+				api.cases.create,
+				casePayload({
+					personas: [...structure.personas],
+					referrals: [...structure.referrals],
+				}),
+			),
+		).rejects.toThrow(message);
+		expect(await t.run((ctx) => ctx.db.query("cases").collect())).toEqual([]);
+	});
+
+	// Tests that update refuses the same, and leaves the stored case untouched.
+	it("update refuses a dangling referral and keeps the stored structure", async () => {
+		const t = newTestConvex();
+		const { asUser, adminId } = await withAdmin(t);
+		const caseId = await seedCase(t, adminId);
+		const before = (await t.run((ctx) => ctx.db.get("cases", caseId)))!;
+		await expect(
+			asUser.mutation(api.cases.update, {
+				caseId,
+				...casePayload({
+					personas: [personaPayload("A")],
+					referrals: [referralEdge("A", "ghost")],
+				}),
+			}),
+		).rejects.toThrow(/doesn't exist/);
+		const after = (await t.run((ctx) => ctx.db.get("cases", caseId)))!;
+		expect(after.structure).toEqual(before.structure);
+	});
+
+	// Tests that the owner cannot be added as a collaborator when creating a case.
+	it("create refuses the caller as their own collaborator", async () => {
+		const t = newTestConvex();
+		const { asUser, adminId } = await withAdmin(t);
+		await expect(
+			asUser.mutation(
+				api.cases.create,
+				casePayload({ collaborators: [{ adminId, access: "edit" }] }),
+			),
+		).rejects.toThrow(/owner already has full access/);
+	});
+
+	// Tests that a super admin editing someone else's case is checked against the real owner, not themselves.
+	it("update checks collaborators against the case's owner when a super admin edits it", async () => {
+		const t = newTestConvex();
+		const owner = await withAdmin(t, { email: "owner@test.caselab.invalid" });
+		const superAdmin = await withAdmin(t, {
+			email: "super@test.caselab.invalid",
+			role: "super",
+		});
+		const caseId = await seedCase(t, owner.adminId);
+
+		await expect(
+			superAdmin.asUser.mutation(api.cases.update, {
+				caseId,
+				...casePayload({
+					collaborators: [{ adminId: owner.adminId, access: "view" }],
+				}),
+			}),
+		).rejects.toThrow(/owner already has full access/);
+
+		// The super admin themselves is not the owner, so they may be listed.
+		await superAdmin.asUser.mutation(api.cases.update, {
+			caseId,
+			...casePayload({
+				collaborators: [{ adminId: superAdmin.adminId, access: "edit" }],
+			}),
+		});
 	});
 });

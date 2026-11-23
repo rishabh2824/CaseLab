@@ -42,3 +42,4 @@ prod-backup*.zip
 AGENTS.md
 CLAUDE.md
 docs/
+convex/_generated/ai/

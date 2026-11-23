@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+	insertPendingReply,
+	newTestConvex,
+	studentRejection,
+} from "../../tests/support/convexHelpers";
+import {
 	caseStructure,
 	personaPayload,
 	referralEdge,
@@ -8,11 +13,6 @@ import { api } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { ERROR_CODE } from "../shared/errors";
 import type { CaseStructure } from "../shared/validators";
-import {
-	insertPendingReply,
-	newTestConvex,
-	studentRejection,
-} from "../test.setup";
 
 // Inserts a case owned by a new admin, with optional overrides, and returns its id.
 async function seedCase(
@@ -201,6 +201,45 @@ describe("startSimulation", () => {
 		expect(state.contacts[0]!.profilePhotoUrl).toBeNull();
 	});
 
+	// Tests that a shared file uploaded without a content type is listed with a null one.
+	it("gives a shared file without a content type a null one", async () => {
+		const t = newTestConvex();
+		const storageId = await t.run((ctx) =>
+			ctx.storage.store(new Blob(["budget"])),
+		);
+		await seedCase(t, {
+			accessCode: "untyped",
+			structure: caseStructure({
+				personas: [
+					personaPayload("A", {
+						files: [
+							{
+								file: { storageId, fileName: "budget" },
+								shareConditions: "the student asks",
+								perceivedContents: "the budget",
+							},
+						],
+					}),
+				],
+			}),
+		});
+		const started = await t.mutation(api.runs.start, { accessCode: "untyped" });
+		await t.run((ctx) =>
+			ctx.db.patch("runs", started.runId, { sharedFiles: [storageId] }),
+		);
+
+		const state = await t.query(api.runs.get, { runId: started.runId });
+
+		expect(state.sharedFiles).toEqual([
+			{
+				fileId: storageId,
+				fileName: "budget",
+				contentType: null,
+				url: expect.any(String),
+			},
+		]);
+	});
+
 	// Tests that expiresAt equals the case duration plus the grace period.
 	it("expiresAt reflects duration plus the grace period", async () => {
 		const t = newTestConvex();
@@ -239,69 +278,71 @@ async function startRun(
 }
 
 describe("getSimulationState", () => {
-	// Tests that an unlocked referred persona is included, available from its unlock minute.
-	it("includes an unlocked referred persona, available from its unlock minute", async () => {
+	// Tests that an unlocked referred persona is included, available from the time it was unlocked, measured from the run's start.
+	it("includes an unlocked referred persona, available from its unlock time", async () => {
 		const t = newTestConvex();
 		const structure = caseStructure({
 			personas: [personaPayload("A"), personaPayload("B")],
 			referrals: [referralEdge("A", "B")],
 		});
 		const state = await startRun(t, structure);
+		const run = (await t.run((ctx) => ctx.db.get("runs", state.runId)))!;
 		await t.run((ctx) =>
 			ctx.db.patch("runs", state.runId, {
-				unlockedAt: { B: 7 },
+				unlockedAt: { B: run._creationTime + 7 * 60_000 },
 			}),
 		);
 
 		const live = await t.query(api.runs.get, { runId: state.runId });
 		const b = live.contacts.find((c) => c.id === "B");
 		expect(b).toBeDefined();
-		expect(b?.availableAt).toBe(7);
+		expect(b?.availableAfterMs).toBe(7 * 60_000);
 		expect(b?.isReferred).toBe(true);
 	});
 });
 
 describe("exportSimulation", () => {
-	// Tests that roots and referred personas are ordered by unlock time, not referral-authoring order.
-	it("orders roots then referred personas by unlock time, not referral-authoring order", async () => {
+	// Tests that the export lists the personas the student wrote to, in the order they first wrote to each, named as when the run started, even after the case loses a persona.
+	it("orders personas by first message and names them from the run's snapshot", async () => {
 		const t = newTestConvex();
 		const structure = caseStructure({
 			personas: [
 				personaPayload("A", { name: "Alice" }),
 				personaPayload("B", { name: "Bob" }),
 				personaPayload("C", { name: "Carl" }),
-				personaPayload("D", { name: "Dana" }),
 			],
-			referrals: [
-				referralEdge("A", "C", "unlock Carl"),
-				referralEdge("B", "D", "unlock Dana"),
-			],
+			referrals: [referralEdge("A", "C", "unlock Carl")],
 		});
 		const state = await startRun(t, structure);
-		await t.run((ctx) =>
-			ctx.db.patch("runs", state.runId, {
-				unlockedAt: { D: 1, C: 5 },
-			}),
-		);
-		await t.run((ctx) =>
-			ctx.db.insert("turns", {
-				runId: state.runId,
-				personaId: "C",
-				studentMessage: "hi Carl",
-				reply: "Hello, I'm Carl.",
-				status: "done",
-			}),
-		);
+		await t.run(async (ctx) => {
+			for (const personaId of ["C", "A", "C"])
+				await ctx.db.insert("turns", {
+					runId: state.runId,
+					personaId,
+					studentMessage: `hi ${personaId}`,
+					reply: "Hello.",
+					status: "done",
+				});
+			const run = (await ctx.db.get("runs", state.runId))!;
+			await ctx.db.patch("cases", run.caseId, {
+				structure: caseStructure({ personas: [personaPayload("B")] }),
+			});
+		});
 
 		const exported = await t.query(api.runs.exportRun, {
 			runId: state.runId,
 		});
 
-		expect(exported.personas.map((p) => p.id)).toEqual(["A", "B", "D", "C"]);
-		const carl = exported.personas.find((p) => p.id === "C")!;
-		const dana = exported.personas.find((p) => p.id === "D")!;
-		expect(carl.messages.map((m) => m.role)).toEqual(["user", "assistant"]);
-		expect(dana.messages).toEqual([]);
+		expect(exported.personas.map((p) => [p.id, p.name])).toEqual([
+			["C", "Carl"],
+			["A", "Alice"],
+		]);
+		expect(exported.personas[0]!.messages.map((m) => m.content)).toEqual([
+			"hi C",
+			"Hello.",
+			"hi C",
+			"Hello.",
+		]);
 	});
 });
 
@@ -343,17 +384,25 @@ describe("getPersonaHistory with a pending reply", () => {
 			runId: state.runId,
 			personaId: "A",
 		});
-		expect(pending.messages).toEqual([{ role: "user", content: "hello" }]);
+		expect(pending.messages).toEqual([
+			{ role: "user", content: "hello", sentAt: expect.any(Number) },
+		]);
 		expect(pending.reply?.status).toBe("pending");
 
 		await t.run((ctx) =>
-			ctx.db.patch("turns", turnId, { reply: "hi there", status: "done" }),
+			ctx.db.replace("turns", turnId, {
+				runId: state.runId,
+				personaId: "A",
+				studentMessage: "hello",
+				status: "done",
+				reply: "hi there",
+			}),
 		);
 		const done = await t.query(api.runs.getPersonaHistory, {
 			runId: state.runId,
 			personaId: "A",
 		});
-		expect(done.messages).toEqual([
+		expect(done.messages).toMatchObject([
 			{ role: "user", content: "hello" },
 			{ role: "assistant", content: "hi there" },
 		]);

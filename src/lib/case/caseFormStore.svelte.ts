@@ -15,8 +15,6 @@ export type SaveResult =
 // Loads a case into a CaseDraft and saves it back, tracking the loading and saving state the case form shows.
 export class CaseFormStore {
 	readonly draft = new CaseDraft();
-	// The saved owner of the case being edited, once loaded.
-	ownerAdminId = $state<string | null>(null);
 	isLoading = $state(false);
 	loadError = $state("");
 	isSubmitting = $state(false);
@@ -34,9 +32,9 @@ export class CaseFormStore {
 		const client = getConvexClient();
 		const caseId = id as Id<"cases">;
 		if (isEditMode) {
-			const loadedCase = await client.query(api.cases.getForEdit, { caseId });
-			this.draft.load(loadedCase, { isEditMode });
-			this.ownerAdminId = loadedCase.ownerAdminId;
+			this.draft.load(await client.query(api.cases.getForEdit, { caseId }), {
+				isEditMode,
+			});
 		} else {
 			this.draft.load(await client.query(api.cases.getTemplate, { caseId }), {
 				isEditMode,

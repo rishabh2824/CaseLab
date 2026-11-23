@@ -70,6 +70,20 @@ describe("parseHTMLForm — file shape", () => {
 		});
 		expect(() => parseHTMLForm(html)).toThrow(CaseImportError);
 	});
+
+	// Tests that a referral edited to point at a persona that is not in the file is rejected instead of crashing.
+	it("throws CaseImportError for a referral to a persona that isn't in the file", () => {
+		const a = makePersona();
+		const b = makePersona();
+		const doc = buildDoc({
+			...baseCaseFields,
+			personas: [a, b],
+			referrals: [makeReferral(a.id, b.id)],
+		});
+		const to = doc.querySelector('select[data-role="to"]') as HTMLSelectElement;
+		to.innerHTML = '<option value="ghost" selected>Ghost</option>';
+		expect(() => parseHTMLForm(serialize(doc))).toThrow(/doesn't exist/);
+	});
 });
 
 describe("parseHTMLForm — field extraction", () => {

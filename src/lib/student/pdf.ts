@@ -39,23 +39,28 @@ const writeSection = (doc: jsPDF, title: string, bodyLines: string[]): void => {
 
 type PrintablePersona = Pick<ExportPersonaOut, "name" | "role" | "messages">;
 
-// Builds a PDF with the student's notes followed by one section per persona's chat.
+// The cover section of a student's PDF: their notes, or "No notes." when blank.
+export const notesCover = (notes: string) => {
+	const trimmed = notes.trim();
+	return {
+		title: "My Notes",
+		lines: trimmed ? trimmed.split(/\r?\n/) : ["No notes."],
+	};
+};
+
+// Builds a PDF with a cover section (the student's notes, or a session's details for admins) followed by one section per persona's chat, labelling the student's messages with studentLabel.
 export const buildChatPdfBlob = (
 	personas: PrintablePersona[],
-	notes = "",
+	cover: { title: string; lines: string[] },
+	studentLabel: string,
 ): Blob => {
 	const printablePersonas: PrintablePersona[] =
 		personas.length > 0
 			? personas
-			: [{ name: "No unlocked personas", role: "", messages: [] }];
+			: [{ name: "No messages", role: "", messages: [] }];
 	const doc = new jsPDF({ unit: "pt", format: "letter", compress: true });
 
-	const trimmedNotes = notes.trim();
-	writeSection(
-		doc,
-		"My Notes",
-		trimmedNotes ? trimmedNotes.split(/\r?\n/) : ["No notes."],
-	);
+	writeSection(doc, cover.title, cover.lines);
 
 	printablePersonas.forEach((persona) => {
 		doc.addPage();
@@ -68,7 +73,7 @@ export const buildChatPdfBlob = (
 			messages.length === 0
 				? ["No chat history."]
 				: messages.flatMap((message) => {
-						const label = message.role === "user" ? "You" : speakerName;
+						const label = message.role === "user" ? studentLabel : speakerName;
 						const messageLines = `${label}: ${message.content}`.split(/\r?\n/);
 						return [...messageLines, ""];
 					});

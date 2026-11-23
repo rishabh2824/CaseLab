@@ -1,5 +1,4 @@
 <script lang="ts">
-import type { Snippet } from "svelte";
 import type { FileRefPayload } from "#lib/types.js";
 import FormField, { INPUT_CLASS } from "./FormField.svelte";
 
@@ -17,8 +16,10 @@ type Props = {
 	error?: string;
 	// The button's colour, for sitting on a cream or a white card.
 	tone?: "cream" | "white";
-	// Replaces the line that names the current file.
-	status?: Snippet;
+	// Where a saved file can be opened, shown as a link in place of its plain name.
+	url?: string | null;
+	// Shows a Remove button next to the current file, which calls this.
+	onClear?: () => void;
 };
 
 let {
@@ -32,7 +33,8 @@ let {
 	required = false,
 	error,
 	tone = "cream",
-	status,
+	url,
+	onClear,
 }: Props = $props();
 
 // Hands the chosen file over and resets the input, so choosing the same file again still registers.
@@ -54,12 +56,33 @@ function handleChange(
 			onchange={handleChange}
 			class="{INPUT_CLASS} file:mr-3 file:rounded-md file:border-0 file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-ink {tone === 'white' ? 'file:bg-white' : 'file:bg-cream'}"
 		/>
-		{#if status}
-			{@render status()}
-		{:else if value instanceof File}
-			<p class="text-xs text-stone-soft">Selected: {value.name}</p>
-		{:else if value}
-			<p class="text-xs text-stone-soft">{existingLabel}: {value.fileName}</p>
+		{#if value}
+			<p class="flex items-center gap-3 text-xs text-stone-soft">
+				{#if value instanceof File}
+					<span>Selected: {value.name}</span>
+				{:else if url}
+					<a
+						href={url}
+						target="_blank"
+						rel="noreferrer"
+						class="font-semibold text-ink underline decoration-ink/30 underline-offset-2 transition hover:decoration-ink"
+					>
+						{value.fileName}
+					</a>
+				{:else}
+					<span>{existingLabel}: {value.fileName}</span>
+				{/if}
+				{#if onClear}
+					<button
+						type="button"
+						aria-label="Remove {label.toLowerCase()}"
+						onclick={onClear}
+						class="font-semibold transition hover:text-brand"
+					>
+						Remove
+					</button>
+				{/if}
+			</p>
 		{/if}
 	{/snippet}
 </FormField>

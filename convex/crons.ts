@@ -11,4 +11,12 @@ crons.cron(
 	{},
 );
 
+// Sundays at 08:00 UTC, after the upload sweep: deletes sessions older than the retention period.
+crons.cron(
+	"delete sessions past retention",
+	"0 8 * * 0",
+	internal.runs.deleteRuns,
+	{},
+);
+
 export default crons;

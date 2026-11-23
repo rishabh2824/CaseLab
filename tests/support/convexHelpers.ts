@@ -3,19 +3,19 @@
 import betterAuthTest from "@convex-dev/better-auth/test";
 import { convexTest } from "convex-test";
 import { vi } from "vitest";
-import {
-	caseStructure,
-	personaPayload,
-	uniqueAccessCode,
-} from "../tests/support/factories";
-import { api, components } from "./_generated/api";
-import type { Doc, Id } from "./_generated/dataModel";
-import type { CasePayload } from "./model/cases";
-import schema from "./schema";
-import { appErrorData } from "./shared/errors";
-import type { CaseStructure } from "./shared/validators";
+import { api, components } from "../../convex/_generated/api";
+import type { Doc, Id } from "../../convex/_generated/dataModel";
+import type { CasePayload } from "../../convex/cases";
+import schema from "../../convex/schema";
+import { appErrorData } from "../../convex/shared/errors";
+import type { CaseStructure } from "../../convex/shared/validators";
+import { caseStructure, personaPayload, uniqueAccessCode } from "./factories";
 
-const modules = import.meta.glob(["./**/*.*s", "!./**/*.test.*s"]);
+// Every module of the backend, which convex-test runs the functions from.
+const modules = import.meta.glob([
+	"../../convex/**/*.*s",
+	"!../../convex/**/*.test.*s",
+]);
 
 // Creates an in-memory Convex test instance with the app's components registered.
 export function newTestConvex() {
@@ -89,7 +89,6 @@ export async function insertPendingReply(
 			runId,
 			personaId,
 			studentMessage: message,
-			reply: "",
 			status: "pending",
 		}),
 	);
@@ -153,6 +152,59 @@ export async function withAdmin(
 		email,
 		asUser,
 	};
+}
+
+// One signed-in client per admin per test instance, so a test can act as the same admin many times.
+const clientsByAdmin = new WeakMap<object, Map<string, Promise<unknown>>>();
+
+// Returns a signed-in test client for an admins row.
+async function signedInAs(
+	t: ReturnType<typeof newTestConvex>,
+	admin: Doc<"admins">,
+) {
+	let clients = clientsByAdmin.get(t);
+	if (!clients) {
+		clients = new Map();
+		clientsByAdmin.set(t, clients);
+	}
+	let client = clients.get(admin.email);
+	if (!client) {
+		client = withGoogleIdentity(t, admin.email);
+		clients.set(admin.email, client);
+	}
+	return (await client) as Awaited<ReturnType<typeof withGoogleIdentity>>;
+}
+
+// Creates a case as the admin through the public API and returns its id.
+export async function createCase(
+	t: ReturnType<typeof newTestConvex>,
+	payload: CasePayload,
+	admin: Doc<"admins">,
+): Promise<Id<"cases">> {
+	const asAdmin = await signedInAs(t, admin);
+	const { caseId } = await asAdmin.mutation(api.cases.create, payload);
+	return caseId;
+}
+
+// Updates a case as the admin through the public API.
+export async function updateCase(
+	t: ReturnType<typeof newTestConvex>,
+	caseId: Id<"cases">,
+	payload: CasePayload,
+	admin: Doc<"admins">,
+): Promise<void> {
+	const asAdmin = await signedInAs(t, admin);
+	await asAdmin.mutation(api.cases.update, { caseId, ...payload });
+}
+
+// Deletes a case as the admin through the public API.
+export async function deleteCase(
+	t: ReturnType<typeof newTestConvex>,
+	caseId: Id<"cases">,
+	admin: Doc<"admins">,
+): Promise<void> {
+	const asAdmin = await signedInAs(t, admin);
+	await asAdmin.mutation(api.cases.deleteCase, { caseId });
 }
 
 // Inserts an admins row with the given role, without a sign-in identity, and returns the document.

@@ -1,4 +1,5 @@
-// Case and message limits, and the field rules built on them. Shared by the Convex backend (which throws the first failing rule) and the browser (which shows them inline). Kept free of Convex imports.
+// Case and message limits, and the rules built on them. Shared by the Convex backend (which throws the first failing rule) and the browser (which shows them inline). Kept free of Convex imports.
+import { type GraphEdge, hasCycle } from "./caseGraph";
 
 export const MAX_DURATION_MINUTES = 120;
 
@@ -27,6 +28,9 @@ type CaseForIssues = {
 	brief: string;
 	accessCode: string;
 	duration: number | null;
+	collaborators: { adminId: string }[];
+	// Who owns the case, or null before the form knows. The owner already has full access, so they cannot also be a collaborator.
+	ownerAdminId: string | null;
 	personas: {
 		id: string;
 		name: string;
@@ -44,7 +48,7 @@ export const PERSONAS_PATH: FieldPath = ["personas"];
 
 // A case-level field.
 export const casePath = (
-	field: "name" | "brief" | "accessCode" | "duration",
+	field: "name" | "brief" | "accessCode" | "duration" | "collaborators",
 ): FieldPath => [field];
 
 // A field in a persona's editor.
@@ -75,12 +79,60 @@ export const referralPath = (fromId: string, toId: string): FieldPath => [
 	"conditions",
 ];
 
+// Lists what is wrong with the shape of a persona graph: duplicate personas, referrals that join nobody or repeat, and loops. The loop check only runs once the rest is sound, because it assumes every referral joins two personas.
+export function getGraphIssues(
+	personas: { id: string }[],
+	referrals: GraphEdge[],
+): CaseIssue[] {
+	const issues: CaseIssue[] = [];
+	const ids = new Set<string>();
+	for (const { id } of personas) {
+		if (ids.has(id)) {
+			issues.push({
+				path: PERSONAS_PATH,
+				message: "Two personas share the same id.",
+			});
+		}
+		ids.add(id);
+	}
+
+	const seen = new Set<string>();
+	for (const { fromId, toId } of referrals) {
+		const path = referralPath(fromId, toId);
+		if (!ids.has(fromId) || !ids.has(toId)) {
+			issues.push({
+				path,
+				message: "A referral points to a persona that doesn't exist.",
+			});
+			continue;
+		}
+		const key = JSON.stringify([fromId, toId]);
+		if (seen.has(key)) {
+			issues.push({
+				path,
+				message: "Two referrals join the same pair of personas.",
+			});
+		}
+		seen.add(key);
+	}
+
+	if (issues.length === 0 && hasCycle([...ids], referrals)) {
+		issues.push({
+			path: PERSONAS_PATH,
+			message: "Referrals can't form a cycle.",
+		});
+	}
+	return issues;
+}
+
 // Lists everything that must be fixed before the case can save, in the order the form shows it. Shared by the form and the server, so they cannot disagree. Every referral needs a condition because a blank one is never offered to the model: with starting personas always open and cycles rejected, that is what guarantees each persona can be reached.
 export function getCaseIssues({
 	name,
 	brief,
 	accessCode,
 	duration,
+	collaborators,
+	ownerAdminId,
 	personas,
 	referrals,
 }: CaseForIssues): CaseIssue[] {
@@ -128,6 +180,17 @@ export function getCaseIssues({
 			message:
 				`Time limit must be a whole number of minutes between 1 and ${MAX_DURATION_MINUTES} ` +
 				`(${hoursLabel} hour${hours === 1 ? "" : "s"}).`,
+		});
+	}
+
+	if (
+		ownerAdminId !== null &&
+		collaborators.some((collaborator) => collaborator.adminId === ownerAdminId)
+	) {
+		issues.push({
+			path: casePath("collaborators"),
+			message:
+				"The owner already has full access. Remove them from the collaborators.",
 		});
 	}
 
@@ -212,14 +275,10 @@ export function getCaseIssues({
 		}
 	}
 
+	issues.push(...getGraphIssues(personas, referrals));
+
 	return issues;
 }
-
-// Returns whether an admin may be chosen as a collaborator: anyone but the effective owner. Super admins are allowed so they can be credited as authors. Only the picker uses this; the server's save-time check rejects the owner on its own.
-export const isSelectableCollaborator = (
-	admin: { _id: string },
-	effectiveOwnerId: string | null,
-): boolean => admin._id !== effectiveOwnerId;
 
 // Counts whitespace-separated words. Shared by the server's message limit and the student page's live counter, so they cannot disagree.
 export const countWords = (value: string): number =>

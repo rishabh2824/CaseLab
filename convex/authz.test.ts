@@ -1,12 +1,16 @@
 /// <reference types="vite/client" />
 
 import { describe, expect, it } from "vitest";
+import {
+	newTestConvex,
+	withAdmin,
+	withStranger,
+} from "../tests/support/convexHelpers";
 import { caseStructure, personaPayload } from "../tests/support/factories";
 import { api } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { appErrorData } from "./shared/errors";
 import type { CaseStructure } from "./shared/validators";
-import { newTestConvex, withAdmin, withStranger } from "./test.setup";
 
 type T = ReturnType<typeof newTestConvex>;
 

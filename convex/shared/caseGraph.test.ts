@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
-	hasCycle,
-	reachableFrom,
-	rootIds,
-	validateStructure,
-} from "./caseGraph";
+	caseStructure,
+	personaPayload,
+	referralEdge,
+} from "../../tests/support/factories";
+import { hasCycle, indexPersonas, reachableFrom, rootIds } from "./caseGraph";
 
 const edge = (fromId: string, toId: string) => ({ fromId, toId });
 
@@ -92,41 +92,69 @@ describe("rootIds", () => {
 	});
 });
 
-describe("validateStructure", () => {
-	const persona = (id: string) => ({ id });
-
-	// Tests that a sound graph, including a persona with two parents, has no problem.
-	it("accepts a sound graph, including a persona referred by two parents", () => {
-		expect(
-			validateStructure({
-				personas: [persona("A"), persona("B"), persona("C")],
-				referrals: [edge("A", "C"), edge("B", "C")],
-			}),
-		).toBeNull();
+describe("indexPersonas", () => {
+	// Tests that persona secrets are carried through unchanged.
+	it("carries persona secrets through unchanged", () => {
+		const structure = caseStructure({
+			personas: [
+				personaPayload("A", {
+					name: "Mary",
+					role: "CFO",
+					knownFacts: "secret facts",
+					personalityTraits: "calm",
+					availabilityMinutes: 30,
+				}),
+			],
+		});
+		const mary = indexPersonas(structure).byId.get("A")!;
+		expect(mary.knownFacts).toBe("secret facts");
+		expect(mary.personalityTraits).toBe("calm");
+		expect(mary.availabilityMinutes).toBe(30);
 	});
 
-	// Tests that each rule reports its own problem.
-	it.each([
-		["no personas", [], [], /at least one persona/],
-		[
-			"a cycle, which leaves no root",
-			[persona("A"), persona("B")],
-			[edge("A", "B"), edge("B", "A")],
-			/cycle/i,
-		],
-		["a self-referral", [persona("A")], [edge("A", "A")], /cycle/i],
-		[
-			"a loop that no root leads into",
-			[persona("A"), persona("B"), persona("C")],
-			[edge("B", "C"), edge("C", "B")],
-			/cycle/i,
-		],
-	] as const)("reports %s", (_label, personas, referrals, expected) => {
-		expect(
-			validateStructure({
-				personas: [...personas],
-				referrals: [...referrals],
+	// Tests that root rows are sorted by name.
+	it("sorts root rows by name", () => {
+		const graph = indexPersonas(
+			caseStructure({
+				personas: [
+					personaPayload("A", { name: "Zed" }),
+					personaPayload("B", { name: "Alice" }),
+				],
 			}),
-		).toMatch(expected);
+		);
+		expect(graph.roots.map((id) => graph.byId.get(id)!.name)).toEqual([
+			"Alice",
+			"Zed",
+		]);
+	});
+
+	// Tests that every referral is kept as an edge, with an empty condition left as an empty string.
+	it("keeps every referral, including an empty condition", () => {
+		const graph = indexPersonas(
+			caseStructure({
+				personas: [personaPayload("A"), personaPayload("B")],
+				referrals: [referralEdge("A", "B", "")],
+			}),
+		);
+		expect(graph.referrals).toEqual([
+			{ fromId: "A", toId: "B", conditions: "" },
+		]);
+	});
+
+	// Tests that roots are the personas nobody refers to, and a persona referred by two parents is indexed once.
+	it("computes the roots as the personas nobody refers to", () => {
+		const graph = indexPersonas(
+			caseStructure({
+				personas: [
+					personaPayload("A"),
+					personaPayload("B"),
+					personaPayload("C"),
+					personaPayload("D"),
+				],
+				referrals: [referralEdge("A", "C"), referralEdge("B", "C")],
+			}),
+		);
+		expect([...graph.roots].sort()).toEqual(["A", "B", "D"]);
+		expect([...graph.byId.keys()].sort()).toEqual(["A", "B", "C", "D"]);
 	});
 });

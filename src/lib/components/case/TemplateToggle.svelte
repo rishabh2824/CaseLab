@@ -33,7 +33,7 @@ async function save(next: boolean): Promise<void> {
 }
 </script>
 
-{#if viewer.data?.role === "super"}
+{#if viewer.isSuper}
 	<Hint text="Template: lets every admin copy this case as the starting point for a new one. Access code stays hidden.">
 		{#snippet children(hintProps)}
 			<span {...hintProps} class="flex">

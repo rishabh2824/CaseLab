@@ -11,7 +11,7 @@ import {
 	referralPath,
 } from "#shared/rules.js";
 import Button from "../ui/Button.svelte";
-import ConfirmDialog from "../ui/ConfirmDialog.svelte";
+import ConfirmItemDialog from "../ui/ConfirmItemDialog.svelte";
 import FormField, { INPUT_CLASS } from "../ui/FormField.svelte";
 import PersonaDiagram from "./PersonaDiagram.svelte";
 import PersonaFields from "./PersonaFields.svelte";
@@ -70,15 +70,9 @@ function selectReferral(fromId: string, toId: string): void {
 
 // Removes the persona straight away, or asks first when others would be removed with it.
 function requestRemove(persona: Persona): void {
-	const others = graph.removalSet(persona.id).size - 1;
+	const others = graph.removedWith(persona.id).length;
 	if (others > 0) pendingRemoval = { persona, others };
 	else graph.removePersona(persona.id);
-}
-
-// Removes the persona the confirm dialog asked about.
-function confirmRemove(): void {
-	if (pendingRemoval) graph.removePersona(pendingRemoval.persona.id);
-	pendingRemoval = null;
 }
 </script>
 
@@ -169,12 +163,12 @@ function confirmRemove(): void {
 	{/if}
 </div>
 
-<ConfirmDialog
-	open={pendingRemoval !== null}
-	onClose={() => (pendingRemoval = null)}
-	title="Remove {labelOf(pendingRemoval?.persona)}?"
-	description="This also removes {pendingRemoval?.others} {pendingRemoval?.others === 1 ? 'persona' : 'personas'} the student can only reach through them."
+<ConfirmItemDialog
+	bind:item={pendingRemoval}
+	title={(removal) => `Remove ${labelOf(removal.persona)}?`}
+	description={(removal) =>
+		`This also removes ${removal.others} ${removal.others === 1 ? "persona" : "personas"} the student can only reach through them.`}
 	confirmLabel="Remove"
 	pendingLabel="Removing…"
-	onConfirm={confirmRemove}
+	onConfirm={(removal) => graph.removePersona(removal.persona.id)}
 />

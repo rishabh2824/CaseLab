@@ -1,15 +1,9 @@
 <script lang="ts">
-import { getConvexClient } from "convex-svelte";
 import { onMount } from "svelte";
-import { toast } from "svelte-sonner";
-import { api } from "#convex/api.js";
-import type { Id } from "#convex/dataModel.js";
 import ChatPanel from "#lib/components/student/ChatPanel.svelte";
 import ContactList from "#lib/components/student/ContactList.svelte";
 import SidePanel from "#lib/components/student/SidePanel.svelte";
 import Hint, { HINT_CLASS } from "#lib/components/ui/Hint.svelte";
-import { downloadBlob } from "#lib/download.js";
-import { session } from "#lib/session.svelte.js";
 import { createRunStore } from "#lib/student/run.svelte.js";
 
 const run = createRunStore();
@@ -17,35 +11,9 @@ const run = createRunStore();
 onMount(() => {
 	run.init();
 });
-
-let isExporting = $state(false);
-
-// Preloads the PDF module so exporting feels instant.
-function preloadPdfModule(): void {
-	import("#lib/student/pdf.js").catch(() => {});
-}
-
-// Fetches the run's export data and downloads it as a PDF along with the student's notes.
-async function handleExportPdf(): Promise<void> {
-	if (!session.runId || isExporting) return;
-	isExporting = true;
-	try {
-		const data = await getConvexClient().query(api.runs.exportRun, {
-			runId: session.runId as Id<"runs">,
-		});
-		const { buildChatPdfBlob } = await import("#lib/student/pdf.js");
-		const blob = buildChatPdfBlob(data.personas, run.notes);
-		downloadBlob(blob, "chats.pdf");
-	} catch (err) {
-		console.error(err);
-		toast("Unable to export PDF. Please try again.");
-	} finally {
-		isExporting = false;
-	}
-}
 </script>
 
-<div class="min-h-screen bg-parchment">
+<div class="min-h-dvh bg-parchment">
 	<header class="relative border-b border-line bg-white">
 		<div class="absolute inset-x-0 top-0 h-1 bg-brand" aria-hidden="true"></div>
 		<div class="mx-auto flex max-w-7xl items-center justify-between gap-4 px-2 py-3.5">
@@ -69,13 +37,13 @@ async function handleExportPdf(): Promise<void> {
 			</div>
 			<button
 				type="button"
-				disabled={!session.runId || isExporting}
-				onclick={handleExportPdf}
-				onpointerenter={preloadPdfModule}
-				onfocus={preloadPdfModule}
+				disabled={!run.canExportPdf}
+				onclick={() => run.exportPdf()}
+				onpointerenter={() => run.preloadPdf()}
+				onfocus={() => run.preloadPdf()}
 				class="inline-flex items-center rounded-full border border-line bg-white px-4 py-2 font-mono text-[11px] font-medium uppercase tracking-[0.18em] text-stone transition hover:border-brand hover:text-brand disabled:cursor-not-allowed disabled:opacity-50"
 			>
-				{isExporting ? 'Exporting…' : 'Export PDF'}
+				{run.isExporting ? 'Exporting…' : 'Export PDF'}
 			</button>
 		</div>
 	</header>

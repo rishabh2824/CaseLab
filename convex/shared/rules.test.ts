@@ -4,7 +4,7 @@ import {
 	countWords,
 	filePath,
 	getCaseIssues,
-	isSelectableCollaborator,
+	getGraphIssues,
 	MAX_DURATION_MINUTES,
 	PERSONAS_PATH,
 	personaPath,
@@ -26,6 +26,8 @@ const valid = {
 	brief: "Cut costs.",
 	accessCode: "sterling",
 	duration: 30 as number | null,
+	collaborators: [] as { adminId: string }[],
+	ownerAdminId: null as string | null,
 	personas: [persona("a", "Mary Chen"), persona("b", "Priya Nair")],
 	referrals: [{ fromId: "a", toId: "b", conditions: "asks about the tender" }],
 };
@@ -242,15 +244,126 @@ describe("getCaseIssues", () => {
 	});
 });
 
-describe("isSelectableCollaborator", () => {
-	// Tests that the effective owner is not selectable as their own collaborator.
-	it("rejects the effective owner", () => {
-		expect(isSelectableCollaborator({ _id: "a" }, "a")).toBe(false);
+describe("getCaseIssues, graph shape", () => {
+	// Tests that a referral to a persona that does not exist is reported at that referral.
+	it("reports a referral whose persona is missing", () => {
+		expect(
+			getCaseIssues({
+				...valid,
+				referrals: [{ fromId: "a", toId: "ghost", conditions: "when asked" }],
+			}),
+		).toEqual([
+			{
+				path: referralPath("a", "ghost"),
+				message: "A referral points to a persona that doesn't exist.",
+			},
+		]);
+		expect(
+			messages({
+				referrals: [{ fromId: "ghost", toId: "b", conditions: "when asked" }],
+			}),
+		).toContain("A referral points to a persona that doesn't exist.");
 	});
 
-	// Tests that any other admin is selectable.
-	it("accepts another admin", () => {
-		expect(isSelectableCollaborator({ _id: "a" }, "b")).toBe(true);
+	// Tests that two personas with one id are reported.
+	it("reports duplicate persona ids", () => {
+		expect(
+			getCaseIssues({
+				...valid,
+				personas: [persona("a", "Mary Chen"), persona("a", "Priya Nair")],
+				referrals: [],
+			}),
+		).toEqual([
+			{ path: PERSONAS_PATH, message: "Two personas share the same id." },
+		]);
+	});
+
+	// Tests that the same referral listed twice is reported.
+	it("reports a repeated referral", () => {
+		const referral = { fromId: "a", toId: "b", conditions: "when asked" };
+		expect(messages({ referrals: [referral, referral] })).toEqual([
+			"Two referrals join the same pair of personas.",
+		]);
+	});
+
+	// Tests that a loop is reported, and that it is only checked once the rest of the graph is sound.
+	it("reports a loop only when nothing else is wrong with the graph", () => {
+		const loop = [
+			{ fromId: "a", toId: "b", conditions: "when asked" },
+			{ fromId: "b", toId: "a", conditions: "when asked" },
+		];
+		expect(messages({ referrals: loop })).toEqual([
+			"Referrals can't form a cycle.",
+		]);
+		expect(
+			messages({
+				referrals: [
+					...loop,
+					{ fromId: "a", toId: "ghost", conditions: "when asked" },
+				],
+			}),
+		).toEqual(["A referral points to a persona that doesn't exist."]);
+	});
+});
+
+describe("getGraphIssues", () => {
+	// Tests that a sound graph, including a persona referred by two parents, has no issues.
+	it("accepts a graph where one persona has two parents", () => {
+		expect(
+			getGraphIssues(
+				[{ id: "a" }, { id: "b" }, { id: "c" }],
+				[
+					{ fromId: "a", toId: "c" },
+					{ fromId: "b", toId: "c" },
+				],
+			),
+		).toEqual([]);
+	});
+
+	// Tests that a self-referral counts as a loop.
+	it("reports a self-referral as a loop", () => {
+		expect(
+			getGraphIssues([{ id: "a" }], [{ fromId: "a", toId: "a" }]).map(
+				(issue) => issue.message,
+			),
+		).toEqual(["Referrals can't form a cycle."]);
+	});
+});
+
+describe("getCaseIssues, collaborators", () => {
+	// Tests that the owner cannot also be a collaborator, wherever the case is being edited.
+	it("reports the owner listed as a collaborator", () => {
+		expect(
+			getCaseIssues({
+				...valid,
+				ownerAdminId: "owner",
+				collaborators: [{ adminId: "owner" }],
+			}),
+		).toEqual([
+			{
+				path: casePath("collaborators"),
+				message:
+					"The owner already has full access. Remove them from the collaborators.",
+			},
+		]);
+	});
+
+	// Tests that other admins are fine, and that nothing is reported while the owner is not yet known.
+	it("accepts other collaborators, and any list while the owner is unknown", () => {
+		expect(
+			getCaseIssues({
+				...valid,
+				ownerAdminId: "owner",
+				collaborators: [{ adminId: "someone-else" }],
+			}),
+		).toEqual([]);
+		expect(
+			getCaseIssues({
+				...valid,
+				ownerAdminId: null,
+				collaborators: [{ adminId: "owner" }],
+			}),
+		).toEqual([]);
 	});
 });
 

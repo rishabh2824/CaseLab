@@ -27,6 +27,7 @@ const nameOf = (ref: unknown) => getFunctionName(ref as QueryRef);
 
 class ConvexFake {
 	#states = new Map<string, StoredState>();
+	#paginated = new Map<string, { items: unknown[]; error?: Error }>();
 	#mutations = new Map<string, Mock>();
 	#actions = new Map<string, Mock>();
 	#clientQueries = new Map<string, Mock>();
@@ -72,9 +73,20 @@ class ConvexFake {
 		return this.#mock(this.#clientQueries, ref) as never;
 	}
 
+	// Sets every item a paginated query has, which `usePaginatedQuery` hands out a page at a time; with an error it fails instead. Until this is called the query is loading.
+	setPaginatedQuery<Q extends QueryRef>(
+		ref: Q,
+		items: FunctionReturnType<Q>["page"],
+		error?: Error,
+	): void {
+		this.#paginated.set(nameOf(ref), { items, error });
+		this.#version += 1;
+	}
+
 	// Forgets every result and resets every mock, ready for the next test.
 	reset(): void {
 		this.#states.clear();
+		this.#paginated.clear();
 		// Reset in place, so a mock a test file grabbed at module level stays valid.
 		for (const table of [this.#mutations, this.#actions, this.#clientQueries])
 			for (const mock of table.values()) mock.mockReset();
@@ -122,6 +134,40 @@ class ConvexFake {
 		};
 	};
 
+	// Implements `usePaginatedQuery`: hands out the items set for the query, growing by each loadMore.
+	usePaginatedQuery = (
+		ref: unknown,
+		_args: unknown,
+		options: { initialNumItems: number },
+	) => {
+		let loaded = $state(options.initialNumItems);
+		const read = () => {
+			void this.#version;
+			return this.#paginated.get(nameOf(ref));
+		};
+		return {
+			get results() {
+				return read()?.items.slice(0, loaded) ?? [];
+			},
+			get status() {
+				const state = read();
+				if (!state) return "LoadingFirstPage";
+				// Like Convex, a full page doesn't know there is nothing after it: only a short page ends the list.
+				return loaded > state.items.length ? "Exhausted" : "CanLoadMore";
+			},
+			get isLoading() {
+				return !read();
+			},
+			get error() {
+				return read()?.error;
+			},
+			loadMore: (numItems: number) => {
+				loaded += numItems;
+				return true;
+			},
+		};
+	};
+
 	useMutation = (ref: unknown) => (args: unknown) =>
 		this.#mock(this.#mutations, ref)(args);
 
@@ -143,6 +189,7 @@ export const convexFake = new ConvexFake();
 // The module shape `vi.mock("convex-svelte")` should return.
 export const convexSvelteModule = {
 	useQuery: convexFake.useQuery,
+	usePaginatedQuery: convexFake.usePaginatedQuery,
 	useMutation: convexFake.useMutation,
 	useAction: convexFake.useAction,
 	getConvexClient: convexFake.getConvexClient,

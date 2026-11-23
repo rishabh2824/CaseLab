@@ -1,13 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-	caseStructure,
-	fileEntry,
-	personaPayload,
-	referralEdge,
-} from "../../tests/support/factories";
-import { api, internal } from "../_generated/api";
-import type { Id } from "../_generated/dataModel";
-import {
 	insertPendingReply,
 	lastReply,
 	makeLlmFetch,
@@ -17,8 +9,16 @@ import {
 	startRun,
 	stubLlm,
 	visibleMessages,
-} from "../test.setup";
-import { TURN_EXPIRY_MS } from "./turns";
+} from "../../tests/support/convexHelpers";
+import {
+	caseStructure,
+	fileEntry,
+	personaPayload,
+	referralEdge,
+} from "../../tests/support/factories";
+import { api, internal } from "../_generated/api";
+import type { Id } from "../_generated/dataModel";
+import { TURN_EXPIRY_MS } from "../turns";
 
 // Wraps model output text in a non-streaming chat-completions response body.
 const completion = (content: string) =>
@@ -201,8 +201,8 @@ describe("decision fields the schema should have prevented", () => {
 		expect(run.sharedFiles).toEqual([storageId]);
 	});
 
-	// Tests that thousands of hallucinated handles are ignored and only the real one unlocks.
-	it("survives thousands of hallucinated handles, unlocking only the real one", async () => {
+	// Tests that a flood of handles the model was never offered fails the turn cleanly, and unlocks nothing.
+	it("fails the turn cleanly when the model names thousands of handles it was not offered", async () => {
 		const t = newTestConvex();
 		const { state } = await startRunWithCandidates(t);
 		const flood = Array.from({ length: 5000 }, (_, i) => `R${i + 1}`);
@@ -211,13 +211,28 @@ describe("decision fields the schema should have prevented", () => {
 				reply: "ok",
 				introduce: flood,
 				sendFiles: [],
+				flag: "none",
 			}),
 		});
 
 		await send(t, state.runId, "A", "hi");
 
+		await expectTurnFailedCleanly(t, state.runId);
+		const run = (await t.run((ctx) => ctx.db.get("runs", state.runId)))!;
+		expect(Object.keys(run.unlockedAt)).toEqual([]);
+	});
+
+	// Tests that naming an offered handle twice is harmless: it unlocks and shares once.
+	it("unlocks and shares once when an offered handle is named twice", async () => {
+		const t = newTestConvex();
+		const { state, storageId } = await startRunWithCandidates(t);
+		stubLlm({ introduce: ["R1", "R1"], sendFiles: ["F1", "F1"] });
+
+		await send(t, state.runId, "A", "budget and B please");
+
 		const run = (await t.run((ctx) => ctx.db.get("runs", state.runId)))!;
 		expect(Object.keys(run.unlockedAt)).toEqual(["B"]);
+		expect(run.sharedFiles).toEqual([storageId]);
 	});
 
 	// Tests that adversarial instruction text in a reply is stored as plain content without being acted on.
@@ -231,13 +246,17 @@ describe("decision fields the schema should have prevented", () => {
 				reply: injection,
 				introduce: [],
 				sendFiles: [],
+				flag: "none",
 			}),
 		});
 
 		await send(t, state.runId, "A", "hi");
 
 		const history = await visibleMessages(t, state.runId, "A");
-		expect(history.at(-1)).toEqual({ role: "assistant", content: injection });
+		expect(history.at(-1)).toMatchObject({
+			role: "assistant",
+			content: injection,
+		});
 		const run = (await t.run((ctx) => ctx.db.get("runs", state.runId)))!;
 		expect(Object.keys(run.unlockedAt)).toEqual([]);
 		expect(run.sharedFiles).toEqual([]);
@@ -332,17 +351,16 @@ describe("reply lifecycle", () => {
 		).toEqual(["hi", "Done."]);
 	});
 
-	// Tests that the run being destroyed mid-generation leaves nothing behind and does not throw.
-	it("leaves nothing behind when the run is destroyed mid-generation", async () => {
+	// Tests that the run being deleted mid-generation leaves nothing behind and does not throw.
+	it("leaves nothing behind when the run is deleted mid-generation", async () => {
 		const t = newTestConvex();
 		const { state } = await startRunWithCandidates(t);
+		const { caseId } = (await t.run((ctx) => ctx.db.get("runs", state.runId)))!;
 		const { fetch } = makeLlmFetch({ replyText: "too late" });
 		vi.stubGlobal(
 			"fetch",
 			vi.fn(async (url: string, init: RequestInit) => {
-				await t.mutation(internal.runs.destroy, {
-					runId: state.runId,
-				});
+				await t.mutation(internal.runs.deleteRuns, { caseId });
 				return await fetch(url, init);
 			}),
 		);
@@ -515,7 +533,8 @@ describe("a stuck reply is failed by expiry", () => {
 		});
 
 		const row = await t.run((ctx) => ctx.db.get("turns", turnId));
-		expect(row).toMatchObject({ status: "failed", reply: "" });
+		expect(row).toMatchObject({ status: "failed" });
+		expect(row).not.toHaveProperty("reply");
 		const run = (await t.run((ctx) => ctx.db.get("runs", state.runId)))!;
 		expect(Object.keys(run.unlockedAt)).toEqual([]);
 	});
@@ -534,7 +553,8 @@ describe("a stuck reply is failed by expiry", () => {
 		});
 
 		const row = await t.run((ctx) => ctx.db.get("turns", turnId));
-		expect(row).toMatchObject({ status: "failed", reply: "" });
+		expect(row).toMatchObject({ status: "failed" });
+		expect(row).not.toHaveProperty("reply");
 	});
 
 	// Tests that an expiry firing just after the reply finished leaves the finished reply in the chat.

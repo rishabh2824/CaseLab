@@ -3,11 +3,9 @@ import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
 import AdminHome from "../../src/routes/(app)/admin/+page.svelte";
 import NewCase from "../../src/routes/(app)/admin/cases/new/+page.svelte";
+import { makeViewer } from "../support/factories.js";
 
-let viewer: { data?: { role: string }; isLoading: boolean } = {
-	data: undefined,
-	isLoading: false,
-};
+let viewer = makeViewer();
 
 vi.mock("#lib/adminViewer.js", () => ({
 	getViewerContext: () => viewer,
@@ -16,12 +14,12 @@ vi.mock("#lib/adminViewer.js", () => ({
 const manageAdmins = () => page.getByRole("link", { name: "Manage admins" });
 
 beforeEach(() => {
-	viewer = { data: { role: "admin" }, isLoading: false };
+	viewer = makeViewer("admin");
 });
 
 describe("admin home", () => {
-	// Tests that the two main entry points are always offered.
-	it("links to creating and editing cases", async () => {
+	// Tests that the three main entry points are always offered.
+	it("links to creating and editing cases and to past sessions", async () => {
 		await render(AdminHome);
 		await expect
 			.element(page.getByRole("link", { name: /Create New Case/ }))
@@ -29,25 +27,21 @@ describe("admin home", () => {
 		await expect
 			.element(page.getByRole("link", { name: /Edit Existing Case/ }))
 			.toHaveAttribute("href", "/admin/cases");
+		await expect
+			.element(page.getByRole("link", { name: /View Past Sessions/ }))
+			.toHaveAttribute("href", "/admin/sessions");
 	});
 
 	// Tests that only a super admin is offered the roster page.
 	it("shows Manage admins to a super admin only", async () => {
-		viewer = { data: { role: "super" }, isLoading: false };
+		viewer = makeViewer("super");
 		const first = await render(AdminHome);
 		await expect
 			.element(manageAdmins())
 			.toHaveAttribute("href", "/admin/admins");
 		first.unmount();
 
-		viewer = { data: { role: "admin" }, isLoading: false };
-		await render(AdminHome);
-		await expect.element(manageAdmins()).not.toBeInTheDocument();
-	});
-
-	// Tests that the link stays hidden until the viewer has loaded.
-	it("hides Manage admins while the viewer is loading", async () => {
-		viewer = { data: undefined, isLoading: true };
+		viewer = makeViewer("admin");
 		await render(AdminHome);
 		await expect.element(manageAdmins()).not.toBeInTheDocument();
 	});

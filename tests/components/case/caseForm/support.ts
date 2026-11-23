@@ -7,7 +7,10 @@ import type { Id } from "#convex/dataModel.js";
 import CaseForm from "../../../../src/lib/components/case/CaseForm.svelte";
 import type { AdminRow, PersonaPayload } from "../../../../src/lib/types.js";
 import { convexFake } from "../../../support/convexFake.svelte.js";
-import { makePersonaPayload as makeBasePersonaPayload } from "../../../support/factories.js";
+import {
+	makePersonaPayload as makeBasePersonaPayload,
+	makeViewer,
+} from "../../../support/factories.js";
 import { viewerState } from "./viewerMock.js";
 
 // Shared by the CaseForm test files: the typed fake backend, builders for cases and admins, ways to fill the form in, and helpers for the persona diagram.
@@ -116,10 +119,14 @@ export function renderForm(
 	props: {
 		editCaseId?: string | null;
 		templateId?: string | null;
-		viewer?: AdminRow | null;
+		viewer?: AdminRow;
 	} = {},
 ) {
-	const { editCaseId = null, templateId = null, viewer = null } = props;
+	const {
+		editCaseId = null,
+		templateId = null,
+		viewer = makeViewer().admin,
+	} = props;
 	viewerState.current = viewer;
 	return render(CaseForm, {
 		source: editCaseId

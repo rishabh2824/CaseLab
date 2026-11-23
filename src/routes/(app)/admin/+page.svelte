@@ -1,9 +1,9 @@
 <script lang="ts">
 import { getViewerContext } from "#lib/adminViewer.js";
+import ChoiceCard from "#lib/components/ui/ChoiceCard.svelte";
 import PageHeader from "#lib/components/ui/PageHeader.svelte";
 
 const viewer = getViewerContext();
-const isSuperAdmin = $derived(viewer.data?.role === "super");
 </script>
 
 <div class="px-6 py-10">
@@ -14,7 +14,7 @@ const isSuperAdmin = $derived(viewer.data?.role === "super");
 		class="pointer-events-none absolute -bottom-32 -right-32 z-0 w-[34rem] max-w-none select-none opacity-[0.14]"
 	/>
 
-	{#if isSuperAdmin}
+	{#if viewer.isSuper}
 		<a
 			href="/admin/admins"
 			class="fixed bottom-6 right-6 z-20 rounded-full border border-line bg-white px-6 py-3 text-sm font-semibold text-brand shadow-soft transition hover:border-brand hover:bg-brand-tint sm:bottom-auto sm:right-20 sm:top-12"
@@ -27,47 +27,32 @@ const isSuperAdmin = $derived(viewer.data?.role === "super");
 		<PageHeader
 			eyebrow="Admin Panel"
 			title="Choose what you want to work on"
-			description="Create a new simulation case from scratch or open an existing case for editing."
+			description="Create a new simulation case from scratch, open an existing case for editing, or review past student sessions."
 		/>
 
 		<div class="mt-12 grid gap-6 md:grid-cols-2">
-			<a
+			<ChoiceCard
 				href="/admin/cases/new"
-				class="group rounded-3xl border border-line bg-white p-8 text-left shadow-soft transition hover:-translate-y-1 hover:border-brand hover:shadow-premium"
-			>
-				<p class="font-mono text-[11px] font-medium uppercase tracking-[0.18em] text-brand">
-					Option 1
-				</p>
-				<h2 class="mt-4 font-display text-2xl font-semibold text-ink">Create New Case</h2>
-				<p class="mt-3 text-sm leading-6 text-stone">
-					Start a fresh case setup, define personas, referral logic, and upload files.
-				</p>
-				<div
-					class="mt-8 inline-flex items-center gap-1.5 text-sm font-semibold text-stone transition group-hover:gap-2.5 group-hover:text-brand"
-				>
-					Open case builder
-					<span aria-hidden="true">&rarr;</span>
-				</div>
-			</a>
-
-			<a
+				option="Option 1"
+				title="Create New Case"
+				description="Start a fresh case setup, define personas, referral logic, and upload files."
+				cta="Open case builder"
+			/>
+			<ChoiceCard
 				href="/admin/cases"
-				class="group rounded-3xl border border-line bg-cream p-8 text-left shadow-soft transition hover:-translate-y-1 hover:border-brand hover:shadow-premium"
-			>
-				<p class="font-mono text-[11px] font-medium uppercase tracking-[0.18em] text-stone-soft">
-					Option 2
-				</p>
-				<h2 class="mt-4 font-display text-2xl font-semibold text-ink">Edit Existing Case</h2>
-				<p class="mt-3 text-sm leading-6 text-stone">
-					Load an existing case and update its setup, personas, or supporting materials.
-				</p>
-				<div
-					class="mt-8 inline-flex items-center gap-1.5 text-sm font-semibold text-stone transition group-hover:gap-2.5 group-hover:text-brand"
-				>
-					Open case list
-					<span aria-hidden="true">&rarr;</span>
-				</div>
-			</a>
+				tone="cream"
+				option="Option 2"
+				title="Edit Existing Case"
+				description="Load an existing case and update its setup, personas, or supporting materials."
+				cta="Open case list"
+			/>
+			<ChoiceCard
+				href="/admin/sessions"
+				option="Option 3"
+				title="View Past Sessions"
+				description="Read the chats students had in your cases over the last 90 days, or download them all."
+				cta="Open session logs"
+			/>
 		</div>
 	</div>
 </div>

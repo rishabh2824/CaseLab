@@ -1,4 +1,5 @@
 <script lang="ts">
+import ChoiceCard from "#lib/components/ui/ChoiceCard.svelte";
 import PageHeader from "#lib/components/ui/PageHeader.svelte";
 </script>
 
@@ -17,45 +18,21 @@ import PageHeader from "#lib/components/ui/PageHeader.svelte";
 		/>
 
 		<div class="mt-12 grid gap-6 md:grid-cols-2">
-			<a
+			<ChoiceCard
 				href="/admin/cases/new/blank"
-				class="group rounded-3xl border border-line bg-white p-8 text-left shadow-soft transition hover:-translate-y-1 hover:border-brand hover:shadow-premium"
-			>
-				<p class="font-mono text-[11px] font-medium uppercase tracking-[0.18em] text-brand">
-					Option 1
-				</p>
-				<h2 class="mt-4 font-display text-2xl font-semibold text-ink">Start From Scratch</h2>
-				<p class="mt-3 text-sm leading-6 text-stone">
-					Open the empty case form and build everything from the ground up.
-				</p>
-				<div
-					class="mt-8 inline-flex items-center gap-1.5 text-sm font-semibold text-stone transition group-hover:gap-2.5 group-hover:text-brand"
-				>
-					Open blank form
-					<span aria-hidden="true">&rarr;</span>
-				</div>
-			</a>
-
-			<a
+				option="Option 1"
+				title="Start From Scratch"
+				description="Open the empty case form and build everything from the ground up."
+				cta="Open blank form"
+			/>
+			<ChoiceCard
 				href="/admin/cases/new/template"
-				class="group rounded-3xl border border-line bg-cream p-8 text-left shadow-soft transition hover:-translate-y-1 hover:border-brand hover:shadow-premium"
-			>
-				<p class="font-mono text-[11px] font-medium uppercase tracking-[0.18em] text-brand">
-					Option 2
-				</p>
-				<h2 class="mt-4 font-display text-2xl font-semibold text-ink">
-					Use Existing Case As Template
-				</h2>
-				<p class="mt-3 text-sm leading-6 text-stone">
-					Choose an existing case and preload its details into a new-case form.
-				</p>
-				<div
-					class="mt-8 inline-flex items-center gap-1.5 text-sm font-semibold text-stone transition group-hover:gap-2.5 group-hover:text-brand"
-				>
-					Choose a case
-					<span aria-hidden="true">&rarr;</span>
-				</div>
-			</a>
+				tone="cream"
+				option="Option 2"
+				title="Use Existing Case As Template"
+				description="Choose an existing case and preload its details into a new-case form."
+				cta="Choose a case"
+			/>
 		</div>
 	</div>
 </div>

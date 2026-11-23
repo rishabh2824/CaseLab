@@ -4,7 +4,7 @@ import type { CaseDraft } from "#lib/case/caseDraft.svelte.js";
 import { buildHTMLForm, downloadForm } from "#lib/case/exportCase.js";
 import { CaseImportError, parseHTMLForm } from "#lib/case/importCase.js";
 import Button from "../ui/Button.svelte";
-import ConfirmDialog from "../ui/ConfirmDialog.svelte";
+import ConfirmItemDialog from "../ui/ConfirmItemDialog.svelte";
 
 type Props = { draft: CaseDraft; canImport: boolean };
 
@@ -26,13 +26,6 @@ function handleImportFile(
 		return;
 	}
 	void performImport(file);
-}
-
-// Imports the file the user confirmed replacing the form with.
-async function confirmImport(): Promise<void> {
-	const file = pendingImportFile;
-	pendingImportFile = null;
-	if (file) await performImport(file);
 }
 
 // Parses an exported HTML form into the form fields, or shows a toast if the file is unusable.
@@ -65,12 +58,11 @@ async function performImport(file: File): Promise<void> {
 	</Button>
 </div>
 
-<ConfirmDialog
-	open={pendingImportFile !== null}
-	onClose={() => (pendingImportFile = null)}
-	title="Replace everything in this form?"
+<ConfirmItemDialog
+	bind:item={pendingImportFile}
+	title={() => "Replace everything in this form?"}
 	description="Import will replace everything currently in this form. This cannot be undone."
 	confirmLabel="Import"
 	pendingLabel="Importing…"
-	onConfirm={confirmImport}
+	onConfirm={performImport}
 />

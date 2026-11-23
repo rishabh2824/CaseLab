@@ -1,13 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-	caseStructure,
-	fileEntry,
-	personaPayload,
-	referralEdge,
-} from "../../tests/support/factories";
-import { api } from "../_generated/api";
-import {
 	casePayload,
+	createCase,
 	lastReply,
 	makeAdmin,
 	newTestConvex,
@@ -16,10 +10,16 @@ import {
 	stubLlm,
 	withAdmin,
 	withGoogleIdentity,
-} from "../test.setup";
-import { validateGraph } from "./caseStructure";
-import { createCase } from "./cases";
-import { GRACE_PERIOD_MINUTES } from "./runs";
+} from "../../tests/support/convexHelpers";
+import {
+	caseStructure,
+	fileEntry,
+	personaPayload,
+	referralEdge,
+} from "../../tests/support/factories";
+import { api } from "../_generated/api";
+import { GRACE_PERIOD_MINUTES } from "../runs";
+import { getGraphIssues } from "../shared/rules";
 
 type T = ReturnType<typeof newTestConvex>;
 
@@ -152,7 +152,7 @@ describe("simulation duration", () => {
 		const t = newTestConvex();
 		const admin = await makeAdmin(t);
 		await expect(
-			t.run((ctx) => createCase(ctx, casePayload({ duration: 0 }), admin)),
+			createCase(t, casePayload({ duration: 0 }), admin),
 		).rejects.toThrow(/time limit/i);
 	});
 
@@ -160,21 +160,17 @@ describe("simulation duration", () => {
 	it("still accepts a case with no duration at all (an untimed run)", async () => {
 		const t = newTestConvex();
 		const admin = await makeAdmin(t);
-		await expect(
-			t.run((ctx) => createCase(ctx, casePayload(), admin)),
-		).resolves.toBeDefined();
+		await expect(createCase(t, casePayload(), admin)).resolves.toBeDefined();
 	});
 
 	// Tests that a saved duration stays within the lifetime a run can actually reach.
 	it("keeps a saved duration within the lifetime a run can actually reach", async () => {
 		const t = newTestConvex();
 		const admin = await makeAdmin(t);
-		const caseId = await t.run((ctx) =>
-			createCase(
-				ctx,
-				casePayload({ duration: 120, accessCode: "capped" }),
-				admin,
-			),
+		const caseId = await createCase(
+			t,
+			casePayload({ duration: 120, accessCode: "capped" }),
+			admin,
 		);
 		const c = (await t.run((ctx) => ctx.db.get("cases", caseId)))!;
 		const state = await t.mutation(api.runs.start, {
@@ -205,7 +201,7 @@ describe("student message boundaries", () => {
 			runId: state.runId,
 			personaId: "A",
 		});
-		expect(messages[0]).toEqual({ role: "user", content: message });
+		expect(messages[0]).toMatchObject({ role: "user", content: message });
 	});
 
 	// Tests that a message of exactly the word limit is accepted and one more word is rejected.
@@ -334,7 +330,7 @@ describe("persona graph structure", () => {
 		const referrals = Array.from({ length: 4999 }, (_, i) =>
 			referralEdge(`p${i}`, `p${i + 1}`, "next"),
 		);
-		expect(() => validateGraph(personas, referrals)).not.toThrow();
+		expect(getGraphIssues(personas, referrals)).toEqual([]);
 	});
 
 	// Tests that a cycle at the end of a long chain is still detected.
@@ -348,7 +344,7 @@ describe("persona graph structure", () => {
 			),
 			referralEdge("p499", "p250", "back"),
 		];
-		expect(() => validateGraph(personas, referrals)).toThrow(/cycle/i);
+		expect(getGraphIssues(personas, referrals)[0]?.message).toMatch(/cycle/i);
 	});
 
 	// Tests that a case where every persona is referred by another, so none can start, is rejected at save time.
@@ -356,15 +352,13 @@ describe("persona graph structure", () => {
 		const t = newTestConvex();
 		const admin = await makeAdmin(t);
 		await expect(
-			t.run((ctx) =>
-				createCase(
-					ctx,
-					casePayload({
-						personas: [personaPayload("A"), personaPayload("B")],
-						referrals: [referralEdge("A", "B"), referralEdge("B", "A")],
-					}),
-					admin,
-				),
+			createCase(
+				t,
+				casePayload({
+					personas: [personaPayload("A"), personaPayload("B")],
+					referrals: [referralEdge("A", "B"), referralEdge("B", "A")],
+				}),
+				admin,
 			),
 		).rejects.toThrow(/cycle/i);
 	});
@@ -374,7 +368,7 @@ describe("persona graph structure", () => {
 		const t = newTestConvex();
 		const admin = await makeAdmin(t);
 		await expect(
-			t.run((ctx) => createCase(ctx, casePayload({ personas: [] }), admin)),
+			createCase(t, casePayload({ personas: [] }), admin),
 		).rejects.toThrow();
 	});
 });

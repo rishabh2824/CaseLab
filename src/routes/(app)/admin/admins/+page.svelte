@@ -5,7 +5,7 @@ import { api } from "#convex/api.js";
 import type { Doc } from "#convex/dataModel.js";
 import { getViewerContext } from "#lib/adminViewer.js";
 import Button from "#lib/components/ui/Button.svelte";
-import DeleteDialog from "#lib/components/ui/DeleteDialog.svelte";
+import ConfirmItemDialog from "#lib/components/ui/ConfirmItemDialog.svelte";
 import PageHeader from "#lib/components/ui/PageHeader.svelte";
 import { getErrorMessage } from "#lib/errors.js";
 import type { AdminRole } from "#lib/types.js";
@@ -22,10 +22,8 @@ const createAdmin = useMutation(api.admins.create);
 const deleteAdmin = useMutation(api.admins.deleteWithCascade);
 
 const viewer = getViewerContext();
-const isSuperAdmin = $derived(viewer.data?.role === "super");
 $effect(() => {
-	if (viewer.isLoading) return;
-	if (!isSuperAdmin) goto("/admin", { replaceState: true });
+	if (!viewer.isSuper) goto("/admin", { replaceState: true });
 });
 
 let email = $state("");
@@ -63,7 +61,7 @@ async function handleDelete(admin: Doc<"admins">): Promise<void> {
 }
 </script>
 
-{#if isSuperAdmin}
+{#if viewer.isSuper}
 <div class="px-6 py-10">
 	<div class="relative z-10 mx-auto max-w-4xl">
 		<PageHeader
@@ -164,10 +162,10 @@ async function handleDelete(admin: Doc<"admins">): Promise<void> {
 </div>
 {/if}
 
-<DeleteDialog
+<ConfirmItemDialog
 	bind:item={pendingDelete}
 	title={(admin) => `Delete ${admin.email}?`}
 	description="This cannot be undone. Every case they own is deleted, including cases shared with collaborators."
 	failureMessage="Failed to delete admin."
-	onDelete={handleDelete}
+	onConfirm={handleDelete}
 />

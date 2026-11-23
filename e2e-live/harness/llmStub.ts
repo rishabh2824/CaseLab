@@ -26,12 +26,14 @@ function personaReply(message: string) {
 			reply: "Let me connect you with Bob.",
 			introduce: ["R1"],
 			sendFiles: [],
+			flag: "none",
 		};
 	}
 	return {
 		reply: "Our vendor is Acme Supplies.",
 		introduce: [],
 		sendFiles: [],
+		flag: "none",
 	};
 }
 

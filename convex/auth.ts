@@ -62,15 +62,8 @@ export const createAuth = (ctx: GenericCtx<DataModel>) =>
 			user: {
 				create: {
 					before: async (user) => {
-						const email = user.email as string | undefined;
-						if (!email) {
-							throw new APIError("BAD_REQUEST", {
-								message: "Google account has no email.",
-							});
-						}
-
 						const admin = await ctx.runQuery(internal.auth.adminForSignIn, {
-							email,
+							email: user.email,
 						});
 						if (!admin) {
 							throw new APIError("UNAUTHORIZED", {

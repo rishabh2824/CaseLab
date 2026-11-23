@@ -1,10 +1,11 @@
-import { getFunctionName } from "convex/server";
+import { type FunctionReturnType, getFunctionName } from "convex/server";
 import { toast } from "svelte-sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "#convex/api.js";
 import type { Id } from "#convex/dataModel.js";
 import { ERROR_CODE } from "#shared/errors.js";
 import { goto } from "$app/navigation";
+import { downloadBlob } from "../../src/lib/download.js";
 import { session } from "../../src/lib/session.svelte.js";
 import { RunStore } from "../../src/lib/student/run.svelte.js";
 import {
@@ -19,7 +20,18 @@ import {
 	message,
 } from "../support/factories.js";
 
+vi.mock("../../src/lib/download.js", () => ({ downloadBlob: vi.fn() }));
+
 const sendMessage = convexFake.mutation(api.turns.sendMessage);
+const exportRun = convexFake.clientQuery(api.runs.exportRun);
+
+// Builds the export result the store turns into a PDF.
+const exportOf = (
+	personas: FunctionReturnType<typeof api.runs.exportRun>["personas"],
+) => ({
+	case: { id: "case-1" as Id<"cases">, name: "Sterling Industries" },
+	personas,
+});
 const GET_STATE = getFunctionName(api.runs.get);
 const SEND_MESSAGE = getFunctionName(api.turns.sendMessage);
 
@@ -153,7 +165,7 @@ describe("which persona is selected", () => {
 				contacts: [
 					makeContact({
 						id: "expired",
-						availableAt: 0,
+						availableAfterMs: 0,
 						availabilityDuration: 5,
 					}),
 					makeContact({ id: "mary" }),
@@ -806,8 +818,16 @@ describe("selection and notes fallbacks", () => {
 			session,
 			{
 				contacts: [
-					makeContact({ id: "mary", availableAt: 0, availabilityDuration: 5 }),
-					makeContact({ id: "bob", availableAt: 0, availabilityDuration: 5 }),
+					makeContact({
+						id: "mary",
+						availableAfterMs: 0,
+						availabilityDuration: 5,
+					}),
+					makeContact({
+						id: "bob",
+						availableAfterMs: 0,
+						availabilityDuration: 5,
+					}),
 				],
 			},
 			Date.now() - 30 * 60_000,
@@ -877,5 +897,95 @@ describe("selection and notes fallbacks", () => {
 
 		expect(goto).toHaveBeenCalledWith("/");
 		expect(sessionStorage.getItem("unrelated")).toBe("kept");
+	});
+});
+
+describe("exportPdf", () => {
+	beforeEach(() => {
+		vi.mocked(downloadBlob).mockReset();
+	});
+
+	// Tests that the export fetches the run and downloads a PDF named chats.pdf.
+	it("builds and downloads the transcript", async () => {
+		const { run, session } = await freshRun();
+		session.startRun({ runId: "run-1", startTime: Date.now() });
+		exportRun.mockResolvedValue(
+			exportOf([
+				{
+					id: "mary",
+					name: "Mary Chen",
+					role: "CFO",
+					messages: [{ role: "user", content: "Hi", sentAt: 0 }],
+				},
+			]),
+		);
+		run.setNotes("my notes");
+
+		await run.exportPdf();
+
+		expect(exportRun).toHaveBeenCalledWith({ runId: "run-1" });
+		const [blob, filename] = vi.mocked(downloadBlob).mock.calls[0] as [
+			Blob,
+			string,
+		];
+		expect(filename).toBe("chats.pdf");
+		expect(blob.type).toBe("application/pdf");
+		expect(run.isExporting).toBe(false);
+	});
+
+	// Tests that a run with no personas still exports.
+	it("exports when the run has no personas", async () => {
+		const { run, session } = await freshRun();
+		session.startRun({ runId: "run-1", startTime: Date.now() });
+		exportRun.mockResolvedValue(exportOf([]));
+
+		await run.exportPdf();
+
+		expect(downloadBlob).toHaveBeenCalledOnce();
+	});
+
+	// Tests that a failed export toasts and leaves the store ready to export again.
+	it("toasts and can be retried when the export fails", async () => {
+		vi.spyOn(console, "error").mockImplementation(() => {});
+		const { run, session, toast } = await freshRun();
+		session.startRun({ runId: "run-1", startTime: Date.now() });
+		exportRun.mockRejectedValue(new Error("boom"));
+
+		await run.exportPdf();
+
+		expect(toast).toHaveBeenCalledWith(
+			"Unable to export PDF. Please try again.",
+		);
+		expect(downloadBlob).not.toHaveBeenCalled();
+		expect(run.isExporting).toBe(false);
+		expect(run.canExportPdf).toBe(true);
+	});
+
+	// Tests that nothing is fetched when there is no run to export.
+	it("does nothing without a run", async () => {
+		const { run } = await freshRun();
+
+		await run.exportPdf();
+
+		expect(run.canExportPdf).toBe(false);
+		expect(exportRun).not.toHaveBeenCalled();
+	});
+
+	// Tests that a second export while one is running does not start another.
+	it("ignores a second export while one is running", async () => {
+		const { run, session } = await freshRun();
+		session.startRun({ runId: "run-1", startTime: Date.now() });
+		let finish: (value: ReturnType<typeof exportOf>) => void = () => {};
+		exportRun.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+
+		const first = run.exportPdf();
+		expect(run.isExporting).toBe(true);
+		expect(run.canExportPdf).toBe(false);
+		await run.exportPdf();
+		finish(exportOf([]));
+		await first;
+
+		expect(exportRun).toHaveBeenCalledOnce();
+		expect(downloadBlob).toHaveBeenCalledOnce();
 	});
 });

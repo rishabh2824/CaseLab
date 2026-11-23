@@ -1,23 +1,22 @@
 <script lang="ts">
 import { Popover } from "bits-ui";
 import type { CaseDraft } from "#lib/case/caseDraft.svelte.js";
+import { fieldDomId } from "#lib/case/fieldPath.js";
 import type { AdminRow, CollaboratorAccess } from "#lib/types.js";
-import { isSelectableCollaborator } from "#shared/rules.js";
+import { casePath } from "#shared/rules.js";
 import Hint, { HINT_CLASS } from "../ui/Hint.svelte";
 
 type Props = {
 	draft: CaseDraft;
 	allAdmins: AdminRow[];
 	adminsLoading: boolean;
-	effectiveOwnerId: string | null;
 };
 
-let { draft, allAdmins, adminsLoading, effectiveOwnerId }: Props = $props();
+let { draft, allAdmins, adminsLoading }: Props = $props();
 
+// Anyone but the owner, who already has full access. Super admins stay selectable so they can be credited as authors.
 const selectableAdmins = $derived(
-	allAdmins.filter((admin) =>
-		isSelectableCollaborator(admin, effectiveOwnerId),
-	),
+	allAdmins.filter((admin) => admin._id !== draft.ownerAdminId),
 );
 </script>
 
@@ -29,6 +28,7 @@ const selectableAdmins = $derived(
 	</Hint>
 	<Popover.Root>
 		<Popover.Trigger
+			id={fieldDomId(casePath("collaborators"))}
 			class="flex w-fit items-center gap-2 rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink-soft transition hover:border-brand hover:text-brand"
 		>
 			Add collaborators
@@ -51,28 +51,23 @@ const selectableAdmins = $derived(
 				{:else}
 					<div class="flex max-h-48 flex-col gap-1.5 overflow-y-auto">
 						{#each selectableAdmins as admin (admin._id)}
-							{@const entry = draft.collaborators.find((c) => c.adminId === admin._id)}
+							{@const access = draft.collaboratorAccess(admin._id)}
 							<div class="flex items-center justify-between gap-2">
 								<label class="flex items-center gap-2 text-sm text-ink-soft">
 									<input
 										type="checkbox"
-										checked={entry !== undefined}
-										onchange={(event) => {
-											draft.collaborators = event.currentTarget.checked
-												? [...draft.collaborators, { adminId: admin._id, access: "edit" }]
-												: draft.collaborators.filter((c) => c.adminId !== admin._id)
-										}}
+										checked={access !== undefined}
+										onchange={(event) => draft.setCollaborator(admin._id, event.currentTarget.checked)}
 										class="h-4 w-4 rounded border-line text-brand focus:ring-brand/30"
 									/>
 									<span>{admin.name}</span>
 								</label>
-								{#if entry}
+								{#if access}
 									<select
 										aria-label="Access for {admin.name}"
-										value={entry.access}
-										onchange={(event) => {
-											entry.access = event.currentTarget.value as CollaboratorAccess
-										}}
+										value={access}
+										onchange={(event) =>
+											draft.setCollaboratorAccess(admin._id, event.currentTarget.value as CollaboratorAccess)}
 										class="rounded-md border border-line bg-white px-1.5 py-0.5 text-xs text-ink-soft"
 									>
 										<option value="edit">Edit</option>

@@ -1,17 +1,12 @@
 <script lang="ts">
+import { formatTime } from "#lib/format.js";
+
 type Props = {
 	elapsedSeconds: number;
 	totalDurationSeconds: number | null;
 };
 
 let { elapsedSeconds, totalDurationSeconds }: Props = $props();
-
-// Formats a number of seconds as MM:SS.
-function formatTime(totalSeconds: number): string {
-	const minutes = Math.floor(totalSeconds / 60);
-	const seconds = totalSeconds % 60;
-	return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
-}
 
 const progressPercent = $derived(
 	typeof totalDurationSeconds === "number"

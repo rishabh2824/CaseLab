@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { api, components } from "../_generated/api";
-import type { Id } from "../_generated/dataModel";
 import {
 	makeAdmin,
 	newTestConvex,
 	withAdmin,
 	withStranger,
-} from "../test.setup";
+} from "../tests/support/convexHelpers";
+import { api, components } from "./_generated/api";
+import type { Id } from "./_generated/dataModel";
 
 describe("requireCurrentAdmin / requireSuperAdmin (via api/admins.ts)", () => {
 	// Tests that an unauthenticated caller is rejected.
@@ -157,6 +157,7 @@ describe("deleteAdminWithCascade (via api/admins.ts:deleteWithCascade)", () => {
 				expiresAt: Date.now() + 1_000_000,
 				unlockedAt: {},
 				sharedFiles: [],
+				personas: {},
 			}),
 		);
 

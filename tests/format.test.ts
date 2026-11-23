@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { getPersonaInitials } from "../src/lib/format.js";
+import {
+	formatClock,
+	formatDate,
+	formatTime,
+	getPersonaInitials,
+} from "../src/lib/format.js";
 
 describe("getPersonaInitials", () => {
 	// Tests that a single-word name yields one initial.
@@ -36,5 +41,37 @@ describe("getPersonaInitials", () => {
 	it("keeps an emoji initial whole instead of splitting its surrogate pair", () => {
 		expect(getPersonaInitials("👩‍⚕️ Doctor")).toBe("👩D");
 		expect(getPersonaInitials("🙂")).toBe("🙂");
+	});
+});
+
+describe("formatDate and formatClock", () => {
+	// A local 3:05 pm on 14 November 2026.
+	const moment = new Date(2026, 10, 14, 15, 5).getTime();
+
+	// Tests that the date shows the day and year of the local date, without the time.
+	it("formats the local date without the time", () => {
+		expect(formatDate(moment)).toMatch(/14/);
+		expect(formatDate(moment)).toMatch(/2026/);
+		expect(formatDate(moment)).not.toMatch(/05/);
+	});
+
+	// Tests that the clock shows the local time of day, without the date.
+	it("formats the local time of day without the date", () => {
+		expect(formatClock(moment)).toMatch(/05/);
+		expect(formatClock(moment)).not.toMatch(/2026/);
+	});
+});
+
+describe("formatTime", () => {
+	// Tests that seconds become minutes and seconds, each padded to two digits.
+	it("pads minutes and seconds to two digits", () => {
+		expect(formatTime(0)).toBe("00:00");
+		expect(formatTime(65)).toBe("01:05");
+		expect(formatTime(79)).toBe("01:19");
+	});
+
+	// Tests that minutes carry on past an hour rather than wrapping.
+	it("keeps counting minutes past an hour", () => {
+		expect(formatTime(3_725)).toBe("62:05");
 	});
 });

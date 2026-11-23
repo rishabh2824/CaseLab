@@ -1,4 +1,4 @@
-import { validateStructure } from "#shared/caseGraph.js";
+import { getGraphIssues } from "#shared/rules.js";
 import type { CaseInfo, GraphData, Persona, ReferralEdge } from "../types.js";
 
 export class CaseImportError extends Error {}
@@ -114,8 +114,11 @@ export function parseHTMLForm(htmlText: string): ImportedCaseData {
 	}
 
 	const graph = readCaseGraphFromDom(doc);
-	const problem = validateStructure(graph);
-	if (problem) throw new CaseImportError(problem);
+	if (graph.personas.length === 0)
+		throw new CaseImportError("A case needs at least one persona.");
+	// Checked before the ids are replaced, so every referral still joins two personas of the file.
+	const [problem] = getGraphIssues(graph.personas, graph.referrals);
+	if (problem) throw new CaseImportError(problem.message);
 	const { personas, referrals } = mintFreshPersonaIds(graph);
 
 	return {

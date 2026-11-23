@@ -10,11 +10,12 @@ import { goto } from "$app/navigation";
 import EditCases from "../../src/routes/(app)/admin/cases/+page.svelte";
 import ChooseTemplate from "../../src/routes/(app)/admin/cases/new/template/+page.svelte";
 import { convexFake } from "../support/convexFake.svelte.js";
+import { makeViewer } from "../support/factories.js";
 
 let viewerRole: "admin" | "super" = "admin";
 
 vi.mock("#lib/adminViewer.js", () => ({
-	getViewerContext: () => ({ data: { role: viewerRole } }),
+	getViewerContext: () => makeViewer(viewerRole),
 }));
 
 const deleteCase = convexFake.mutation(api.cases.deleteCase);

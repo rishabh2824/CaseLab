@@ -44,24 +44,27 @@ const ring = () =>
 		'svg[aria-label="Sending"] circle',
 	)[1]!;
 
-// What the browser is animating the ring through right now: where it starts, where it ends and how long it takes.
+// The animation drawing the ring: how far along the circle it is at each keyframe, how long it takes, and how each stretch is eased.
 function motion() {
 	const animations = ring().getAnimations();
 	expect(animations).toHaveLength(1);
-	const animation = animations[0] as CSSTransition;
-	const frames = (animation.effect as KeyframeEffect).getKeyframes();
-	const timing = animation.effect!.getTiming();
+	const effect = animations[0]!.effect as KeyframeEffect;
+	const frames = effect.getKeyframes();
+	const timing = effect.getTiming();
 	return {
-		from: Number.parseFloat(String(frames.at(0)?.strokeDashoffset)),
-		to: Number.parseFloat(String(frames.at(-1)?.strokeDashoffset)),
+		offsets: frames.map((frame) => Number(frame.computedOffset)),
+		dashOffsets: frames.map((frame) =>
+			Number.parseFloat(String(frame.strokeDashoffset)),
+		),
+		easings: frames.map((frame) => frame.easing),
 		duration: Number(timing.duration),
 		easing: timing.easing,
 	};
 }
 
 beforeEach(() => {
-	// Only the clock the component reads and the crawl timer are faked. The browser runs CSS transitions on its own clock, so they stay real.
-	vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+	// Only the clock the component reads is faked. The browser runs the animation on its own clock, so it stays real.
+	vi.useFakeTimers({ toFake: ["Date"] });
 	vi.setSystemTime(NOW);
 });
 
@@ -70,42 +73,39 @@ afterEach(() => {
 });
 
 describe("sending ring without a response delay", () => {
-	// Tests that the ring fills quickly to 90%, then crawls slowly towards 97% so it never looks finished early.
-	it("fills to 90% over four seconds, then crawls to 97% after that", async () => {
+	// Tests that the ring fills quickly to 90%, then crawls slowly towards 97% so it never looks finished early, all in one animation.
+	it("fills to 90% over four seconds, then crawls to 97% over thirty more", async () => {
 		await renderSending(NOW, null);
 
-		expect(motion()).toMatchObject({ from: 100, to: 10, duration: 4000 });
-
-		vi.advanceTimersByTime(3_999);
-		expect(motion().to).toBe(10);
-
-		vi.advanceTimersByTime(1);
-		expect(motion()).toMatchObject({
-			to: 3,
-			duration: 30_000,
-			easing: "linear",
-		});
+		const { offsets, dashOffsets, easings, duration } = motion();
+		expect(dashOffsets).toEqual([100, 10, 3]);
+		expect(offsets[1]).toBeCloseTo(4_000 / 34_000);
+		expect(easings.slice(0, 2)).toEqual(["ease-out", "linear"]);
+		expect(duration).toBe(34_000);
 	});
 
 	// Tests that a delay no longer than the quick fill uses the ordinary ring.
 	it("treats a short delay like no delay", async () => {
 		await renderSending(NOW, NOW + 4_000);
 
-		expect(motion()).toMatchObject({ to: 10, duration: 4000 });
+		expect(motion()).toMatchObject({
+			dashOffsets: [100, 10, 3],
+			duration: 34_000,
+		});
 	});
 
-	// Tests that the slow crawl is cancelled when the reply lands first.
-	it("stops the crawl when the reply arrives", async () => {
+	// Tests that the animation is cancelled when the reply lands first.
+	it("stops the animation when the reply arrives", async () => {
 		const { run } = await renderSending(NOW, null);
 		const firstRing = ring();
+		expect(firstRing.getAnimations()).toHaveLength(1);
 
 		run.isSending = false;
 		await expect
 			.element(page.getByLabelText("Sending"))
 			.not.toBeInTheDocument();
-		vi.advanceTimersByTime(4_000);
 
-		expect(firstRing.style.transitionDuration).not.toBe("30000ms");
+		expect(firstRing.getAnimations()).toHaveLength(0);
 	});
 });
 
@@ -115,8 +115,7 @@ describe("sending ring for a delayed reply", () => {
 		await renderSending(NOW, NOW + 30_000);
 
 		expect(motion()).toMatchObject({
-			from: 100,
-			to: 3,
+			dashOffsets: [100, 3],
 			duration: 30_000,
 			easing: "linear",
 		});
@@ -127,18 +126,17 @@ describe("sending ring for a delayed reply", () => {
 		await renderSending(NOW - 10_000, NOW + 10_000);
 
 		expect(motion()).toMatchObject({
-			from: 51.5,
-			to: 3,
+			dashOffsets: [51.5, 3],
 			duration: 10_000,
 			easing: "linear",
 		});
 	});
 
-	// Tests that a reply already past its due time shows a nearly full ring rather than an animation.
+	// Tests that a reply already past its due time shows a nearly full ring at once.
 	it("shows a nearly full ring once the reply is overdue", async () => {
 		await renderSending(NOW - 30_000, NOW - 5_000);
 
-		expect(ring().getAnimations()).toHaveLength(0);
+		expect(motion()).toMatchObject({ dashOffsets: [3, 3], duration: 0 });
 		expect(getComputedStyle(ring()).strokeDashoffset).toBe("3px");
 	});
 });

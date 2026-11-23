@@ -21,7 +21,7 @@ export async function flaggedCounts(
 		.collect();
 	const counts = new Map<string, number>();
 	for (const turn of flagged) {
-		if (turn.flagReason === "gibberish") continue;
+		if (turn.status !== "flagged" || turn.flagReason === "gibberish") continue;
 		counts.set(turn.personaId, (counts.get(turn.personaId) ?? 0) + 1);
 	}
 	return counts;

@@ -50,7 +50,6 @@ export default defineConfig({
 			exclude: [
 				"src/lib/*.d.ts",
 				"convex/_generated/**",
-				"convex/test.setup.ts",
 				"convex/convex.config.ts",
 				"convex/auth.config.ts",
 			],

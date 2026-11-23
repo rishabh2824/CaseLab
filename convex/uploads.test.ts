@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { newTestConvex, withAdmin } from "../tests/support/convexHelpers";
 import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
-import { newTestConvex, withAdmin } from "./test.setup";
 
 describe("generateUploadUrls (batched)", () => {
 	// Tests that generateUploadUrls returns exactly the requested number of distinct urls.

@@ -80,6 +80,25 @@ describe("CaseGraph.removalSet", () => {
 	});
 });
 
+describe("CaseGraph.removedWith", () => {
+	// Tests that it lists the other personas that would go, without the persona itself.
+	it("lists the other personas removed along with this one", () => {
+		const graph = diamondGraph();
+
+		expect(
+			graph
+				.removedWith("p1")
+				.map((p) => p.id)
+				.sort(),
+		).toEqual(["p2", "p3", "p4"]);
+	});
+
+	// Tests that a persona that leads nowhere on its own takes nobody else.
+	it("is empty when the persona takes nobody else with it", () => {
+		expect(diamondGraph().removedWith("p2")).toEqual([]);
+	});
+});
+
 describe("CaseGraph.link", () => {
 	// Tests that a referral between existing personas is added once.
 	it("adds a referral between two existing personas, once", () => {

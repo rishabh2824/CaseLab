@@ -5,6 +5,7 @@ import type { Id } from "#convex/dataModel.js";
 import { personaAvailability } from "#shared/availability.js";
 import { appErrorData, ERROR_CODE } from "#shared/errors.js";
 import { goto } from "$app/navigation";
+import { downloadBlob } from "../download.js";
 import { getErrorMessage } from "../errors.js";
 import { session } from "../session.svelte.js";
 import type { ChatMessage, Contact, SharedFile } from "../types.js";
@@ -22,6 +23,8 @@ const notesKey = (runId: string) => `caselab:notes:${runId}`;
 
 export class RunStore {
 	loadError = $state("");
+	// Whether the transcript is being fetched and turned into a PDF.
+	isExporting = $state(false);
 	activeContactId = $state<string | null>(null);
 	// Read once here: the key is only the run id, which is already known when the store is created.
 	notes = $state(
@@ -62,18 +65,16 @@ export class RunStore {
 
 	raw = $derived(this.#runStateQuery.data ?? null);
 	caseData = $derived(this.raw?.case ?? null);
-	elapsedSeconds = $derived(
-		session.startTime !== null
-			? Math.max(0, Math.floor((this.#now - session.startTime) / 1000))
-			: 0,
+	elapsedMs = $derived(
+		session.startTime !== null ? Math.max(0, this.#now - session.startTime) : 0,
 	);
-	elapsedMinutes = $derived(Math.floor(this.elapsedSeconds / 60));
+	elapsedSeconds = $derived(Math.floor(this.elapsedMs / 1000));
 	contacts = $derived<DisplayContact[]>(
 		(this.raw?.contacts ?? []).map((contact) => {
 			const availability = personaAvailability(
 				contact.availabilityDuration,
-				contact.availableAt,
-				this.elapsedMinutes,
+				contact.availableAfterMs,
+				this.elapsedMs,
 			);
 			return {
 				...contact,
@@ -164,6 +165,35 @@ export class RunStore {
 		this.#seenContacts = new Set(rows.map((c) => c.id));
 		this.#seenFiles = new Set(files.map((f) => f.fileId));
 		this.#seenInitialized = true;
+	}
+
+	// Whether the transcript can be exported: there is a run, and no export is already running.
+	canExportPdf = $derived(Boolean(session.runId) && !this.isExporting);
+
+	// Loads the PDF code ahead of time, so exporting feels instant. A failure surfaces when the export itself runs.
+	preloadPdf(): void {
+		import("./pdf.js").catch(() => {});
+	}
+
+	// Fetches every unlocked persona's transcript and downloads it as a PDF along with the student's notes, toasting if that fails.
+	async exportPdf(): Promise<void> {
+		if (!this.canExportPdf) return;
+		this.isExporting = true;
+		try {
+			const data = await getConvexClient().query(api.runs.exportRun, {
+				runId: session.runId as Id<"runs">,
+			});
+			const { buildChatPdfBlob, notesCover } = await import("./pdf.js");
+			downloadBlob(
+				buildChatPdfBlob(data.personas, notesCover(this.notes), "You"),
+				"chats.pdf",
+			);
+		} catch (err) {
+			console.error(err);
+			toast("Unable to export PDF. Please try again.");
+		} finally {
+			this.isExporting = false;
+		}
 	}
 
 	// Selects a contact and remembers the choice in the session.

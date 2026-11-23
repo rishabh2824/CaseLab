@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { env } from "../_generated/server";
 
 const DEFAULT_LLM_BASE_URL = "https://openrouter.ai/api/v1";
@@ -42,43 +43,51 @@ async function chatCompletion(
 	return content;
 }
 
-export const PERSONA_REPLY_SCHEMA = {
-	type: "object",
-	properties: {
-		reply: { type: "string", description: "In-character reply text." },
-		introduce: {
-			type: "array",
-			items: { type: "string" },
-			description: "Contact handles introduced in this reply.",
-		},
-		sendFiles: {
-			type: "array",
-			items: { type: "string" },
-			description: "File handles sent with this reply.",
-		},
-		flag: {
-			type: "string",
-			enum: ["none", "abuse", "gibberish"],
-			description:
-				"Whether the student's latest message is abuse or gibberish.",
-		},
-	},
-	required: ["reply", "introduce", "sendFiles", "flag"],
-	additionalProperties: false,
-};
+type Handles = [string, ...string[]];
 
+// What the model answers. A list is missing when the turn had no handles to offer for it.
 export type PersonaReply = {
 	reply: string;
-	introduce: string[];
-	sendFiles: string[];
+	introduce?: string[];
+	sendFiles?: string[];
 	flag: "none" | "abuse" | "gibberish";
 };
+export type PersonaReplySchema = z.ZodType<PersonaReply>;
 
-// Generates a persona's reply as strict JSON, retrying a failed or truncated attempt.
+// A list of handles the model may name, which it can only fill from the ones given.
+function handleList(handles: string[], description: string) {
+	return z.array(z.enum(handles as Handles)).describe(description);
+}
+
+// Builds the schema of what the model may answer this turn, used both to instruct the provider and to check its answer. The handles it can name are fixed, so the provider holds it to them. A list with no handles is left out, because an empty list of choices is not valid.
+export function personaReplySchema(
+	referralHandles: string[],
+	fileHandles: string[],
+): PersonaReplySchema {
+	return z.object({
+		reply: z.string().describe("In-character reply text."),
+		...(referralHandles.length > 0 && {
+			introduce: handleList(
+				referralHandles,
+				"Contact handles introduced in this reply.",
+			),
+		}),
+		...(fileHandles.length > 0 && {
+			sendFiles: handleList(fileHandles, "File handles sent with this reply."),
+		}),
+		flag: z
+			.enum(["none", "abuse", "gibberish"])
+			.describe("Whether the student's latest message is abuse or gibberish."),
+	}) as unknown as PersonaReplySchema;
+}
+
+// Generates a persona's reply as strict JSON checked against the schema, retrying a failed, truncated or invalid attempt.
 export async function generatePersonaReply(
 	systemPrompt: { cacheable: string; dynamic: string },
 	history: ChatMessage[],
+	schema: PersonaReplySchema,
 ): Promise<PersonaReply> {
+	const { $schema: _draft, ...jsonSchema } = z.toJSONSchema(schema);
 	const body = {
 		model: LLM_MODEL,
 		messages: [
@@ -98,21 +107,16 @@ export async function generatePersonaReply(
 		max_tokens: 1000,
 		response_format: {
 			type: "json_schema",
-			json_schema: {
-				name: "persona_reply",
-				strict: true,
-				schema: PERSONA_REPLY_SCHEMA,
-			},
+			json_schema: { name: "persona_reply", strict: true, schema: jsonSchema },
 		},
 		reasoning: { effort: "low" },
 	};
 
 	for (let attempt = 1; ; attempt++) {
 		try {
-			// The schema is enforced by the provider, so a parse failure means a truncated or faulty response.
-			return JSON.parse(
-				await chatCompletion(body, LLM_ATTEMPT_TIMEOUT_MS),
-			) as PersonaReply;
+			return schema.parse(
+				JSON.parse(await chatCompletion(body, LLM_ATTEMPT_TIMEOUT_MS)),
+			);
 		} catch (err) {
 			if (attempt >= PERSONA_REPLY_RETRIES) throw err;
 		}

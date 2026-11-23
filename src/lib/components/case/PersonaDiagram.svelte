@@ -1,10 +1,15 @@
 <script lang="ts">
-import { Graph, layout } from "@dagrejs/dagre";
 import { Background, type Edge, MarkerType, SvelteFlow } from "@xyflow/svelte";
 import "@xyflow/svelte/dist/style.css";
+import {
+	layoutPersonas,
+	NODE_HEIGHT,
+	NODE_WIDTH,
+} from "#lib/case/diagramLayout.js";
 import { pathKey, personaOf } from "#lib/case/fieldPath.js";
 import type { CaseGraph } from "#lib/case/graph.svelte.js";
 import { type CaseIssue, referralPath } from "#shared/rules.js";
+import DiagramFitter from "./DiagramFitter.svelte";
 import PersonaNode, { type PersonaFlowNode } from "./PersonaNode.svelte";
 
 type Props = {
@@ -19,44 +24,39 @@ type Props = {
 let { graph, selectedId, issues, disabled, onSelect, onSelectReferral }: Props =
 	$props();
 
-// Matches the node card's fixed size in PersonaNode, so dagre lays out what is drawn.
-const NODE_WIDTH = 200;
-const NODE_HEIGHT = 56;
 const nodeTypes = { persona: PersonaNode };
 
 let nodes = $state.raw<PersonaFlowNode[]>([]);
 let edges = $state.raw<Edge[]>([]);
 
-// Lays the personas out left to right in referral order and rebuilds the diagram whenever the graph changes. Runs before the DOM updates, so a remounted diagram fits the new layout rather than the old one.
-$effect.pre(() => {
-	const dagreGraph = new Graph()
-		.setGraph({ rankdir: "LR", nodesep: 24, ranksep: 72 })
-		.setDefaultEdgeLabel(() => ({}));
-	for (const persona of graph.personas) {
-		dagreGraph.setNode(persona.id, { width: NODE_WIDTH, height: NODE_HEIGHT });
-	}
-	for (const referral of graph.referrals) {
-		dagreGraph.setEdge(referral.fromId, referral.toId);
-	}
-	layout(dagreGraph);
+// Who is in the diagram and who refers to whom. Typing in a persona's fields doesn't touch it, so the layout below only runs when the shape of the graph changes.
+const structure = $derived({
+	ids: graph.personas.map((persona) => persona.id),
+	links: graph.referrals.map((referral): [string, string] => [
+		referral.fromId,
+		referral.toId,
+	]),
+});
 
-	nodes = graph.personas.map((persona) => {
-		const { x, y } = dagreGraph.node(persona.id);
-		return {
-			id: persona.id,
-			type: "persona",
-			position: { x: x - NODE_WIDTH / 2, y: y - NODE_HEIGHT / 2 },
-			width: NODE_WIDTH,
-			height: NODE_HEIGHT,
-			data: {
-				name: persona.name,
-				role: persona.role,
-				isRoot: graph.roots.includes(persona.id),
-				isSelected: persona.id === selectedId,
-				hasErrors: issues.some((issue) => personaOf(issue.path) === persona.id),
-			},
-		};
-	});
+// Where each persona sits. Recomputed only when the structure changes.
+const positions = $derived(layoutPersonas(structure.ids, structure.links));
+
+// Draws the boxes and arrows from the graph, in the positions worked out above. Runs before the DOM updates, so the diagram never shows a stale layout.
+$effect.pre(() => {
+	nodes = graph.personas.map((persona) => ({
+		id: persona.id,
+		type: "persona",
+		position: positions.get(persona.id)!,
+		width: NODE_WIDTH,
+		height: NODE_HEIGHT,
+		data: {
+			name: persona.name,
+			role: persona.role,
+			isRoot: graph.roots.includes(persona.id),
+			isSelected: persona.id === selectedId,
+			hasErrors: issues.some((issue) => personaOf(issue.path) === persona.id),
+		},
+	}));
 	edges = graph.referrals.map((referral) => {
 		const key = pathKey(referralPath(referral.fromId, referral.toId));
 		const hasIssue = issues.some((issue) => pathKey(issue.path) === key);
@@ -75,32 +75,28 @@ $effect.pre(() => {
 		};
 	});
 });
-
-// Changes whenever personas or referrals are added or removed, so the diagram refits to its new shape.
-const shapeKey = $derived(`${graph.personas.length}:${graph.referrals.length}`);
 </script>
 
 <div class="h-80 overflow-hidden rounded-xl border border-line-soft bg-cream/40">
-	{#key shapeKey}
-		<SvelteFlow
-			bind:nodes
-			bind:edges
-			{nodeTypes}
-			fitView
-			fitViewOptions={{ maxZoom: 1 }}
-			proOptions={{ hideAttribution: true }}
-			zoomOnScroll={false}
-			preventScrolling={false}
-			nodesDraggable={false}
-			elementsSelectable={false}
-			nodesConnectable={!disabled}
-			deleteKey={null}
-			isValidConnection={(connection) => graph.canLink(connection.source, connection.target)}
-			onconnect={(connection) => graph.link(connection.source, connection.target)}
-			onnodeclick={({ node }) => onSelect(node.id)}
-			onedgeclick={({ edge }) => onSelectReferral(edge.source, edge.target)}
-		>
-			<Background />
-		</SvelteFlow>
-	{/key}
+	<SvelteFlow
+		bind:nodes
+		bind:edges
+		{nodeTypes}
+		fitView
+		fitViewOptions={{ maxZoom: 1 }}
+		proOptions={{ hideAttribution: true }}
+		zoomOnScroll={false}
+		preventScrolling={false}
+		nodesDraggable={false}
+		elementsSelectable={false}
+		nodesConnectable={!disabled}
+		deleteKey={null}
+		isValidConnection={(connection) => graph.canLink(connection.source, connection.target)}
+		onconnect={(connection) => graph.link(connection.source, connection.target)}
+		onnodeclick={({ node }) => onSelect(node.id)}
+		onedgeclick={({ edge }) => onSelectReferral(edge.source, edge.target)}
+	>
+		<Background />
+		<DiagramFitter shape={JSON.stringify(structure)} />
+	</SvelteFlow>
 </div>

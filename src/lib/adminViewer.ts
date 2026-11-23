@@ -1,9 +1,13 @@
-import type { UseQueryReturn } from "convex-svelte";
+import type { FunctionReturnType } from "convex/server";
 import { createContext } from "svelte";
 import type { api } from "#convex/api.js";
 
-type ViewerQuery = UseQueryReturn<typeof api.admins.viewer>;
+// The signed-in admin. Only available below the admin layout, which renders nothing until the admin is known, so it is never missing.
+export type AdminViewer = {
+	readonly admin: NonNullable<FunctionReturnType<typeof api.admins.viewer>>;
+	readonly isSuper: boolean;
+};
 
-// Shares the admin viewer query with descendant components via Svelte context.
+// Shares the signed-in admin with descendant components via Svelte context.
 export const [getViewerContext, setViewerContext] =
-	createContext<ViewerQuery>();
+	createContext<AdminViewer>();

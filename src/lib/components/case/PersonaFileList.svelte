@@ -5,8 +5,8 @@ import type { Persona } from "#lib/types.js";
 import { type FieldPath, filePath } from "#shared/rules.js";
 import Button from "../ui/Button.svelte";
 import FileField from "../ui/FileField.svelte";
-import FormField, { INPUT_CLASS } from "../ui/FormField.svelte";
 import Hint, { HINT_CLASS } from "../ui/Hint.svelte";
+import TextAreaField from "../ui/TextAreaField.svelte";
 
 type Props = {
 	personaId: string;
@@ -75,40 +75,24 @@ const attachedName = (file: Persona["files"][number]["file"]): string =>
 							existingLabel="Existing file"
 							tone="white"
 						/>
-						<FormField
+						<TextAreaField
 							label="When to share it"
 							help="The persona decides from the conversation whether this has happened."
 							id={conditionsId}
 							required
 							error={errorFor(conditionsPath)}
-						>
-							{#snippet children(field)}
-								<textarea
-									{...field}
-									id={conditionsId}
-									rows="2"
-									placeholder="e.g. once the student asks for the budget"
-									bind:value={fileEntry.shareConditions}
-									class={INPUT_CLASS}
-								></textarea>
-							{/snippet}
-						</FormField>
-						<FormField
+							rows={2}
+							placeholder="e.g. once the student asks for the budget"
+							bind:value={fileEntry.shareConditions}
+						/>
+						<TextAreaField
 							label="What the persona believes it contains"
 							help="All the persona knows about the contents. It can differ from the real file. Optional."
 							id={perceivedId}
-						>
-							{#snippet children(field)}
-								<textarea
-									{...field}
-									id={perceivedId}
-									rows="2"
-									placeholder="e.g. last quarter's budget"
-									bind:value={fileEntry.perceivedContents}
-									class={INPUT_CLASS}
-								></textarea>
-							{/snippet}
-						</FormField>
+							rows={2}
+							placeholder="e.g. last quarter's budget"
+							bind:value={fileEntry.perceivedContents}
+						/>
 						</div>
 					</details>
 				</div>

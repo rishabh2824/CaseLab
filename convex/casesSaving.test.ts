@@ -1,16 +1,23 @@
 import { describe, expect, it } from "vitest";
 import {
+	casePayload,
+	createCase,
+	deleteCase,
+	makeAdmin,
+	newTestConvex,
+	updateCase,
+} from "../tests/support/convexHelpers";
+import {
 	fileEntry,
 	personaPayload,
 	referralEdge,
-} from "../../tests/support/factories";
-import type { Doc, Id } from "../_generated/dataModel";
-import { ACCESS_CODE_CONFLICT } from "../shared/rules";
-import { casePayload, makeAdmin, newTestConvex } from "../test.setup";
-import { requireCaseAccess } from "./caseAccess";
-import { listCaseAuthors, listCases } from "./caseLists";
-import { createCase, deleteCase, updateCase } from "./cases";
-import { flattenPersonas } from "./personaGraph";
+} from "../tests/support/factories";
+import { api } from "./_generated/api";
+import type { Doc, Id } from "./_generated/dataModel";
+import { requireCaseAccess } from "./model/caseAccess";
+import { listCases } from "./model/caseLists";
+import { indexPersonas } from "./shared/caseGraph";
+import { ACCESS_CODE_CONFLICT } from "./shared/rules";
 
 type FileRef = {
 	storageId: Id<"_storage">;
@@ -23,21 +30,19 @@ describe("case access control", () => {
 	it("lets the owner read, update, and delete their own case", async () => {
 		const t = newTestConvex();
 		const owner = await makeAdmin(t);
-		const caseId = await t.run((ctx) => createCase(ctx, casePayload(), owner));
+		const caseId = await createCase(t, casePayload(), owner);
 		const c = (await t.run((ctx) => ctx.db.get("cases", caseId)))!;
 		await expect(
 			t.run((ctx) => requireCaseAccess(ctx, c, owner)),
 		).resolves.toBe("edit");
 		await expect(
-			t.run((ctx) =>
-				updateCase(ctx, caseId, casePayload({ name: "Renamed" }), owner),
-			),
-		).resolves.toBeNull();
+			updateCase(t, caseId, casePayload({ name: "Renamed" }), owner),
+		).resolves.toBeUndefined();
 		expect((await t.run((ctx) => ctx.db.get("cases", caseId)))?.name).toBe(
 			"Renamed",
 		);
 
-		await t.run((ctx) => deleteCase(ctx, caseId, owner));
+		await deleteCase(t, caseId, owner);
 		expect(await t.run((ctx) => ctx.db.get("cases", caseId))).toBeNull();
 	});
 
@@ -47,25 +52,21 @@ describe("case access control", () => {
 		const owner = await makeAdmin(t);
 		const collaborator = await makeAdmin(t);
 		const third = await makeAdmin(t);
-		const caseId = await t.run((ctx) =>
-			createCase(
-				ctx,
-				casePayload({
-					collaborators: [{ adminId: collaborator._id, access: "edit" }],
-				}),
-				owner,
-			),
+		const caseId = await createCase(
+			t,
+			casePayload({
+				collaborators: [{ adminId: collaborator._id, access: "edit" }],
+			}),
+			owner,
 		);
 
-		await t.run((ctx) =>
-			updateCase(
-				ctx,
-				caseId,
-				casePayload({
-					collaborators: [{ adminId: third._id, access: "edit" }],
-				}),
-				collaborator,
-			),
+		await updateCase(
+			t,
+			caseId,
+			casePayload({
+				collaborators: [{ adminId: third._id, access: "edit" }],
+			}),
+			collaborator,
 		);
 
 		const cAfter = (await t.run((ctx) => ctx.db.get("cases", caseId)))!;
@@ -82,22 +83,16 @@ describe("case access control", () => {
 		const t = newTestConvex();
 		const a = await makeAdmin(t);
 		const b = await makeAdmin(t);
-		await t.run((ctx) =>
-			createCase(ctx, casePayload({ name: "Owned by A" }), a),
+		await createCase(t, casePayload({ name: "Owned by A" }), a);
+		const sharedId = await createCase(
+			t,
+			casePayload({
+				name: "Shared with B",
+				collaborators: [{ adminId: b._id, access: "edit" }],
+			}),
+			a,
 		);
-		const sharedId = await t.run((ctx) =>
-			createCase(
-				ctx,
-				casePayload({
-					name: "Shared with B",
-					collaborators: [{ adminId: b._id, access: "edit" }],
-				}),
-				a,
-			),
-		);
-		await t.run((ctx) =>
-			createCase(ctx, casePayload({ name: "Unrelated" }), a),
-		);
+		await createCase(t, casePayload({ name: "Unrelated" }), a);
 
 		const listing = await t.run((ctx) => listCases(ctx, b));
 		const ids = new Set(listing.map((c) => c._id));
@@ -110,9 +105,7 @@ describe("case access control", () => {
 		const t = newTestConvex();
 		const a = await makeAdmin(t);
 		const superAdmin = await makeAdmin(t, "super");
-		const caseId = await t.run((ctx) =>
-			createCase(ctx, casePayload({ name: "Owned by A" }), a),
-		);
+		const caseId = await createCase(t, casePayload({ name: "Owned by A" }), a);
 
 		const listing = await t.run((ctx) => listCases(ctx, superAdmin));
 		expect(listing.map((c) => c._id)).toContain(caseId);
@@ -124,14 +117,12 @@ describe("view-only collaborators", () => {
 		const t = newTestConvex();
 		const owner = await makeAdmin(t);
 		const viewer = await makeAdmin(t);
-		const caseId = await t.run((ctx) =>
-			createCase(
-				ctx,
-				casePayload({
-					collaborators: [{ adminId: viewer._id, access: "view" }],
-				}),
-				owner,
-			),
+		const caseId = await createCase(
+			t,
+			casePayload({
+				collaborators: [{ adminId: viewer._id, access: "view" }],
+			}),
+			owner,
 		);
 		return { t, owner, viewer, caseId };
 	}
@@ -144,12 +135,12 @@ describe("view-only collaborators", () => {
 		await expect(
 			t.run((ctx) => requireCaseAccess(ctx, c, viewer, "view")),
 		).resolves.toBe("view");
-		await expect(
-			t.run((ctx) => updateCase(ctx, caseId, casePayload(), viewer)),
-		).rejects.toThrow("You have view-only access to this case.");
-		await expect(
-			t.run((ctx) => deleteCase(ctx, caseId, viewer)),
-		).rejects.toThrow("You have view-only access to this case.");
+		await expect(updateCase(t, caseId, casePayload(), viewer)).rejects.toThrow(
+			"You have view-only access to this case.",
+		);
+		await expect(deleteCase(t, caseId, viewer)).rejects.toThrow(
+			"You have view-only access to this case.",
+		);
 	});
 
 	// Tests that the viewer's list entry says they cannot edit, while the owner's says they can.
@@ -173,15 +164,13 @@ describe("view-only collaborators", () => {
 				.first(),
 		);
 
-		await t.run((ctx) =>
-			updateCase(
-				ctx,
-				caseId,
-				casePayload({
-					collaborators: [{ adminId: viewer._id, access: "edit" }],
-				}),
-				owner,
-			),
+		await updateCase(
+			t,
+			caseId,
+			casePayload({
+				collaborators: [{ adminId: viewer._id, access: "edit" }],
+			}),
+			owner,
 		);
 
 		const rowAfter = await t.run((ctx) =>
@@ -201,14 +190,12 @@ describe("replaceCollaborators row stability (via updateCase)", () => {
 		const t = newTestConvex();
 		const owner = await makeAdmin(t);
 		const collaborator = await makeAdmin(t);
-		const caseId = await t.run((ctx) =>
-			createCase(
-				ctx,
-				casePayload({
-					collaborators: [{ adminId: collaborator._id, access: "edit" }],
-				}),
-				owner,
-			),
+		const caseId = await createCase(
+			t,
+			casePayload({
+				collaborators: [{ adminId: collaborator._id, access: "edit" }],
+			}),
+			owner,
 		);
 		const rowBefore = await t.run((ctx) =>
 			ctx.db
@@ -217,16 +204,14 @@ describe("replaceCollaborators row stability (via updateCase)", () => {
 				.first(),
 		);
 
-		await t.run((ctx) =>
-			updateCase(
-				ctx,
-				caseId,
-				casePayload({
-					collaborators: [{ adminId: collaborator._id, access: "edit" }],
-					name: "Renamed",
-				}),
-				owner,
-			),
+		await updateCase(
+			t,
+			caseId,
+			casePayload({
+				collaborators: [{ adminId: collaborator._id, access: "edit" }],
+				name: "Renamed",
+			}),
+			owner,
 		);
 		const rowAfter = await t.run((ctx) =>
 			ctx.db
@@ -245,14 +230,12 @@ describe("replaceCollaborators row stability (via updateCase)", () => {
 		const owner = await makeAdmin(t);
 		const original = await makeAdmin(t);
 		const added = await makeAdmin(t);
-		const caseId = await t.run((ctx) =>
-			createCase(
-				ctx,
-				casePayload({
-					collaborators: [{ adminId: original._id, access: "edit" }],
-				}),
-				owner,
-			),
+		const caseId = await createCase(
+			t,
+			casePayload({
+				collaborators: [{ adminId: original._id, access: "edit" }],
+			}),
+			owner,
 		);
 		const originalRowBefore = await t.run((ctx) =>
 			ctx.db
@@ -261,18 +244,16 @@ describe("replaceCollaborators row stability (via updateCase)", () => {
 				.first(),
 		);
 
-		await t.run((ctx) =>
-			updateCase(
-				ctx,
-				caseId,
-				casePayload({
-					collaborators: [
-						{ adminId: original._id, access: "edit" },
-						{ adminId: added._id, access: "edit" },
-					],
-				}),
-				owner,
-			),
+		await updateCase(
+			t,
+			caseId,
+			casePayload({
+				collaborators: [
+					{ adminId: original._id, access: "edit" },
+					{ adminId: added._id, access: "edit" },
+				],
+			}),
+			owner,
 		);
 
 		const rows = await t.run((ctx) =>
@@ -296,14 +277,12 @@ describe("collaborator validation (via createCase)", () => {
 		const t = newTestConvex();
 		const owner = await makeAdmin(t);
 		const superAdmin = await makeAdmin(t, "super");
-		const caseId = await t.run((ctx) =>
-			createCase(
-				ctx,
-				casePayload({
-					collaborators: [{ adminId: superAdmin._id, access: "edit" }],
-				}),
-				owner,
-			),
+		const caseId = await createCase(
+			t,
+			casePayload({
+				collaborators: [{ adminId: superAdmin._id, access: "edit" }],
+			}),
+			owner,
 		);
 		const rows = await t.run((ctx) =>
 			ctx.db
@@ -315,7 +294,7 @@ describe("collaborator validation (via createCase)", () => {
 	});
 });
 
-describe("listCaseAuthors", () => {
+describe("a run's case authors", () => {
 	const named = (t: ReturnType<typeof newTestConvex>, name: string) =>
 		t.run(async (ctx) => {
 			const id = await ctx.db.insert("admins", {
@@ -326,29 +305,46 @@ describe("listCaseAuthors", () => {
 			return (await ctx.db.get("admins", id))!;
 		});
 
+	// Starts a run on the case with the access code and returns the authors the student sees.
+	const authorsOf = async (
+		t: ReturnType<typeof newTestConvex>,
+		accessCode: string,
+	) => {
+		const { runId } = await t.mutation(api.runs.start, { accessCode });
+		return (await t.query(api.runs.get, { runId })).case.authors;
+	};
+
 	// Tests that the owner comes first, followed by edit collaborators only.
 	it("lists the owner then edit collaborators, leaving out view-only ones", async () => {
 		const t = newTestConvex();
 		const owner = await named(t, "Olive");
 		const editor = await named(t, "Edith");
 		const viewer = await named(t, "Vera");
-		const caseId = await t.run((ctx) =>
-			createCase(
-				ctx,
-				casePayload({
-					collaborators: [
-						{ adminId: viewer._id, access: "view" },
-						{ adminId: editor._id, access: "edit" },
-					],
-				}),
-				owner,
-			),
-		);
-		const c = (await t.run((ctx) => ctx.db.get("cases", caseId)))!;
-
-		await expect(t.run((ctx) => listCaseAuthors(ctx, c))).resolves.toEqual([
+		const payload = casePayload({
+			collaborators: [
+				{ adminId: viewer._id, access: "view" },
+				{ adminId: editor._id, access: "edit" },
+			],
+		});
+		await createCase(t, payload, owner);
+		await expect(authorsOf(t, payload.accessCode)).resolves.toEqual([
 			{ name: "Olive", email: "olive@test.caselab.invalid" },
 			{ name: "Edith", email: "edith@test.caselab.invalid" },
+		]);
+	});
+
+	// Tests that an edit collaborator whose admin record is gone is skipped rather than breaking the list.
+	it("skips an author whose admin record no longer exists", async () => {
+		const t = newTestConvex();
+		const owner = await named(t, "Olive");
+		const editor = await named(t, "Edith");
+		const payload = casePayload({
+			collaborators: [{ adminId: editor._id, access: "edit" }],
+		});
+		await createCase(t, payload, owner);
+		await t.run((ctx) => ctx.db.delete("admins", editor._id));
+		await expect(authorsOf(t, payload.accessCode)).resolves.toEqual([
+			{ name: "Olive", email: "olive@test.caselab.invalid" },
 		]);
 	});
 
@@ -357,10 +353,9 @@ describe("listCaseAuthors", () => {
 		const t = newTestConvex();
 		const owner = await named(t, "Olive");
 		await makeAdmin(t, "super");
-		const caseId = await t.run((ctx) => createCase(ctx, casePayload(), owner));
-		const c = (await t.run((ctx) => ctx.db.get("cases", caseId)))!;
-
-		await expect(t.run((ctx) => listCaseAuthors(ctx, c))).resolves.toEqual([
+		const payload = casePayload();
+		await createCase(t, payload, owner);
+		await expect(authorsOf(t, payload.accessCode)).resolves.toEqual([
 			{ name: "Olive", email: "olive@test.caselab.invalid" },
 		]);
 	});
@@ -372,7 +367,7 @@ describe("required fields (via createCase)", () => {
 		const t = newTestConvex();
 		const owner = await makeAdmin(t);
 		await expect(
-			t.run((ctx) => createCase(ctx, casePayload({ name: "   " }), owner)),
+			createCase(t, casePayload({ name: "   " }), owner),
 		).rejects.toThrow("Case name is required.");
 	});
 
@@ -383,14 +378,14 @@ describe("required fields (via createCase)", () => {
 		const payload = casePayload({
 			personas: [personaPayload("A", { name: "Mary", knownFacts: " " })],
 		});
-		await expect(
-			t.run((ctx) => createCase(ctx, payload, owner)),
-		).rejects.toThrow("Add instructions for Mary.");
+		await expect(createCase(t, payload, owner)).rejects.toThrow(
+			"Add instructions for Mary.",
+		);
 
-		const caseId = await t.run((ctx) => createCase(ctx, casePayload(), owner));
-		await expect(
-			t.run((ctx) => updateCase(ctx, caseId, payload, owner)),
-		).rejects.toThrow("Add instructions for Mary.");
+		const caseId = await createCase(t, casePayload(), owner);
+		await expect(updateCase(t, caseId, payload, owner)).rejects.toThrow(
+			"Add instructions for Mary.",
+		);
 	});
 
 	// Tests that a referral with no condition is refused, because that persona could never be reached.
@@ -398,18 +393,16 @@ describe("required fields (via createCase)", () => {
 		const t = newTestConvex();
 		const owner = await makeAdmin(t);
 		await expect(
-			t.run((ctx) =>
-				createCase(
-					ctx,
-					casePayload({
-						personas: [
-							personaPayload("A", { name: "Mary" }),
-							personaPayload("B", { name: "Priya" }),
-						],
-						referrals: [referralEdge("A", "B", "  ")],
-					}),
-					owner,
-				),
+			createCase(
+				t,
+				casePayload({
+					personas: [
+						personaPayload("A", { name: "Mary" }),
+						personaPayload("B", { name: "Priya" }),
+					],
+					referrals: [referralEdge("A", "B", "  ")],
+				}),
+				owner,
 			),
 		).rejects.toThrow("students can't reach Priya");
 	});
@@ -418,20 +411,19 @@ describe("required fields (via createCase)", () => {
 	it("rejects a file with no share condition", async () => {
 		const t = newTestConvex();
 		const owner = await makeAdmin(t);
+		const storageId = await t.run((ctx) => ctx.storage.store(new Blob(["x"])));
 		await expect(
-			t.run((ctx) =>
-				createCase(
-					ctx,
-					casePayload({
-						personas: [
-							personaPayload("A", {
-								name: "Mary",
-								files: [fileEntry({ shareConditions: "" })],
-							}),
-						],
-					}),
-					owner,
-				),
+			createCase(
+				t,
+				casePayload({
+					personas: [
+						personaPayload("A", {
+							name: "Mary",
+							files: [fileEntry({ storageId, shareConditions: "" })],
+						}),
+					],
+				}),
+				owner,
 			),
 		).rejects.toThrow("add when Mary should share this file");
 	});
@@ -440,12 +432,10 @@ describe("required fields (via createCase)", () => {
 	it("trims a name/brief with surrounding whitespace before storing it", async () => {
 		const t = newTestConvex();
 		const owner = await makeAdmin(t);
-		const caseId = await t.run((ctx) =>
-			createCase(
-				ctx,
-				casePayload({ name: "  Sterling Industries  ", brief: "  Do it.  " }),
-				owner,
-			),
+		const caseId = await createCase(
+			t,
+			casePayload({ name: "  Sterling Industries  ", brief: "  Do it.  " }),
+			owner,
 		);
 		const c = (await t.run((ctx) => ctx.db.get("cases", caseId)))!;
 		expect(c.name).toBe("Sterling Industries");
@@ -456,17 +446,13 @@ describe("required fields (via createCase)", () => {
 	it("trims common information and every persona's name/role before storing them", async () => {
 		const t = newTestConvex();
 		const owner = await makeAdmin(t);
-		const caseId = await t.run((ctx) =>
-			createCase(
-				ctx,
-				casePayload({
-					commonInformation: "  Shared context.  ",
-					personas: [
-						personaPayload("A", { name: "  Mary  ", role: "  CFO  " }),
-					],
-				}),
-				owner,
-			),
+		const caseId = await createCase(
+			t,
+			casePayload({
+				commonInformation: "  Shared context.  ",
+				personas: [personaPayload("A", { name: "  Mary  ", role: "  CFO  " })],
+			}),
+			owner,
 		);
 		const c = (await t.run((ctx) => ctx.db.get("cases", caseId)))!;
 		expect(c.commonInformation).toBe("Shared context.");
@@ -480,7 +466,7 @@ describe("required fields (via createCase)", () => {
 	it("stores empty common information as an empty string", async () => {
 		const t = newTestConvex();
 		const owner = await makeAdmin(t);
-		const caseId = await t.run((ctx) => createCase(ctx, casePayload(), owner));
+		const caseId = await createCase(t, casePayload(), owner);
 		const c = (await t.run((ctx) => ctx.db.get("cases", caseId)))!;
 		expect(c.commonInformation).toBe("");
 	});
@@ -491,13 +477,9 @@ describe("access code validation", () => {
 	it("rejects a duplicate access code on a second case", async () => {
 		const t = newTestConvex();
 		const owner = await makeAdmin(t);
-		await t.run((ctx) =>
-			createCase(ctx, casePayload({ accessCode: "sterling" }), owner),
-		);
+		await createCase(t, casePayload({ accessCode: "sterling" }), owner);
 		await expect(
-			t.run((ctx) =>
-				createCase(ctx, casePayload({ accessCode: "sterling" }), owner),
-			),
+			createCase(t, casePayload({ accessCode: "sterling" }), owner),
 		).rejects.toThrow(ACCESS_CODE_CONFLICT);
 	});
 
@@ -505,19 +487,19 @@ describe("access code validation", () => {
 	it("lets a case keep its own access code on update without self-conflicting", async () => {
 		const t = newTestConvex();
 		const owner = await makeAdmin(t);
-		const caseId = await t.run((ctx) =>
-			createCase(ctx, casePayload({ accessCode: "sterling" }), owner),
+		const caseId = await createCase(
+			t,
+			casePayload({ accessCode: "sterling" }),
+			owner,
 		);
 		await expect(
-			t.run((ctx) =>
-				updateCase(
-					ctx,
-					caseId,
-					casePayload({ accessCode: "sterling", name: "Renamed" }),
-					owner,
-				),
+			updateCase(
+				t,
+				caseId,
+				casePayload({ accessCode: "sterling", name: "Renamed" }),
+				owner,
 			),
-		).resolves.toBeNull();
+		).resolves.toBeUndefined();
 	});
 });
 
@@ -526,19 +508,17 @@ describe("persona graph persistence", () => {
 	it("round-trips a persona referred by two parents", async () => {
 		const t = newTestConvex();
 		const owner = await makeAdmin(t);
-		const caseId = await t.run((ctx) =>
-			createCase(
-				ctx,
-				casePayload({
-					personas: [
-						personaPayload("A", { name: "Mary" }),
-						personaPayload("B", { name: "John" }),
-						personaPayload("C", { name: "Shared CFO" }),
-					],
-					referrals: [referralEdge("A", "C"), referralEdge("B", "C")],
-				}),
-				owner,
-			),
+		const caseId = await createCase(
+			t,
+			casePayload({
+				personas: [
+					personaPayload("A", { name: "Mary" }),
+					personaPayload("B", { name: "John" }),
+					personaPayload("C", { name: "Shared CFO" }),
+				],
+				referrals: [referralEdge("A", "C"), referralEdge("B", "C")],
+			}),
+			owner,
 		);
 		const c = (await t.run((ctx) =>
 			ctx.db.get("cases", caseId),
@@ -547,26 +527,26 @@ describe("persona graph persistence", () => {
 			new Set(c.structure.referrals.map((r) => `${r.fromId}->${r.toId}`)),
 		).toEqual(new Set(["A->C", "B->C"]));
 		// Both parents are roots, sorted by name.
-		expect(flattenPersonas(c.structure).roots).toEqual(["B", "A"]);
+		expect(indexPersonas(c.structure).roots).toEqual(["B", "A"]);
 	});
 
 	// Tests that a client-supplied persona id stays stable across create and update.
 	it("keeps a client-supplied persona id stable across create then update, instead of regenerating it", async () => {
 		const t = newTestConvex();
 		const owner = await makeAdmin(t);
-		const caseId = await t.run((ctx) =>
-			createCase(ctx, casePayload({ personas: [personaPayload("A")] }), owner),
+		const caseId = await createCase(
+			t,
+			casePayload({ personas: [personaPayload("A")] }),
+			owner,
 		);
 
-		await t.run((ctx) =>
-			updateCase(
-				ctx,
-				caseId,
-				casePayload({
-					personas: [personaPayload("A", { name: "Renamed" })],
-				}),
-				owner,
-			),
+		await updateCase(
+			t,
+			caseId,
+			casePayload({
+				personas: [personaPayload("A", { name: "Renamed" })],
+			}),
+			owner,
 		);
 
 		const c = (await t.run((ctx) =>
@@ -588,29 +568,27 @@ describe("file links (via createCase)", () => {
 		const storageId = await t.run((ctx) =>
 			ctx.storage.store(new Blob(["shared"])),
 		);
-		const _caseId = await t.run((ctx) =>
-			createCase(
-				ctx,
-				casePayload({
-					personas: [
-						personaPayload("A", {
-							profilePhoto: {
-								storageId: storageId,
-								fileName: "shared.pdf",
-								contentType: "application/pdf",
-							},
-						}),
-						personaPayload("B", {
-							profilePhoto: {
-								storageId: storageId,
-								fileName: "shared.pdf",
-								contentType: "application/pdf",
-							},
-						}),
-					],
-				}),
-				owner,
-			),
+		const _caseId = await createCase(
+			t,
+			casePayload({
+				personas: [
+					personaPayload("A", {
+						profilePhoto: {
+							storageId: storageId,
+							fileName: "shared.pdf",
+							contentType: "application/pdf",
+						},
+					}),
+					personaPayload("B", {
+						profilePhoto: {
+							storageId: storageId,
+							fileName: "shared.pdf",
+							contentType: "application/pdf",
+						},
+					}),
+				],
+			}),
+			owner,
 		);
 
 		const rows = await t.run((ctx) =>
@@ -634,28 +612,24 @@ describe("file links (via createCase)", () => {
 			fileName: "shared.pdf",
 			contentType: "application/pdf",
 		};
-		const caseId = await t.run((ctx) =>
-			createCase(
-				ctx,
-				casePayload({
-					personas: [personaPayload("A", { profilePhoto: photo })],
-				}),
-				owner,
-			),
+		const caseId = await createCase(
+			t,
+			casePayload({
+				personas: [personaPayload("A", { profilePhoto: photo })],
+			}),
+			owner,
 		);
 
-		await t.run((ctx) =>
-			updateCase(
-				ctx,
-				caseId,
-				casePayload({
-					personas: [
-						personaPayload("A", { profilePhoto: photo }),
-						personaPayload("B", { profilePhoto: photo }),
-					],
-				}),
-				owner,
-			),
+		await updateCase(
+			t,
+			caseId,
+			casePayload({
+				personas: [
+					personaPayload("A", { profilePhoto: photo }),
+					personaPayload("B", { profilePhoto: photo }),
+				],
+			}),
+			owner,
 		);
 
 		const rows = await t.run((ctx) =>
@@ -679,8 +653,10 @@ describe("teaching notes", () => {
 		const t = newTestConvex();
 		const owner = await makeAdmin(t);
 		const { storageId, notes } = await makeNotes(t);
-		const caseId = await t.run((ctx) =>
-			createCase(ctx, casePayload({ teachingNotes: notes }), owner),
+		const caseId = await createCase(
+			t,
+			casePayload({ teachingNotes: notes }),
+			owner,
 		);
 
 		const c = await t.run((ctx) => ctx.db.get("cases", caseId));
@@ -699,12 +675,17 @@ describe("teaching notes", () => {
 		const t = newTestConvex();
 		const owner = await makeAdmin(t);
 		const { storageId, notes } = await makeNotes(t);
-		const caseId = await t.run((ctx) =>
-			createCase(ctx, casePayload({ teachingNotes: notes }), owner),
+		const caseId = await createCase(
+			t,
+			casePayload({ teachingNotes: notes }),
+			owner,
 		);
 
-		await t.run((ctx) =>
-			updateCase(ctx, caseId, casePayload({ teachingNotes: undefined }), owner),
+		await updateCase(
+			t,
+			caseId,
+			casePayload({ teachingNotes: undefined }),
+			owner,
 		);
 
 		const c = await t.run((ctx) => ctx.db.get("cases", caseId));
@@ -724,11 +705,13 @@ describe("teaching notes", () => {
 		const t = newTestConvex();
 		const owner = await makeAdmin(t);
 		const { storageId, notes } = await makeNotes(t);
-		const caseId = await t.run((ctx) =>
-			createCase(ctx, casePayload({ teachingNotes: notes }), owner),
+		const caseId = await createCase(
+			t,
+			casePayload({ teachingNotes: notes }),
+			owner,
 		);
 
-		await t.run((ctx) => deleteCase(ctx, caseId, owner));
+		await deleteCase(t, caseId, owner);
 
 		expect(
 			await t.run((ctx) =>
@@ -748,9 +731,7 @@ describe("teaching notes", () => {
 		await t.run((ctx) => ctx.storage.delete(storageId));
 
 		await expect(
-			t.run((ctx) =>
-				createCase(ctx, casePayload({ teachingNotes: notes }), owner),
-			),
+			createCase(t, casePayload({ teachingNotes: notes }), owner),
 		).rejects.toThrow(/An attached file is no longer available/);
 	});
 });
@@ -779,9 +760,7 @@ describe("a storage id with no backing object", () => {
 			};
 
 			await expect(
-				t.run((ctx) =>
-					createCase(ctx, casePayload({ personas: [makePersona(ref)] }), owner),
-				),
+				createCase(t, casePayload({ personas: [makePersona(ref)] }), owner),
 			).rejects.toThrow(/An attached file is no longer available/);
 			expect(
 				await t.run((ctx) => ctx.db.query("cases").collect()),
@@ -811,14 +790,12 @@ describe("file lifecycle (caseFiles reconciliation)", () => {
 		const t = newTestConvex();
 		const owner = await makeAdmin(t);
 		const { storageId, photo } = await makePhoto(t);
-		const caseId = await t.run((ctx) =>
-			createCase(
-				ctx,
-				casePayload({
-					personas: [personaPayload("A", { profilePhoto: photo })],
-				}),
-				owner,
-			),
+		const caseId = await createCase(
+			t,
+			casePayload({
+				personas: [personaPayload("A", { profilePhoto: photo })],
+			}),
+			owner,
 		);
 		const beforeCaseFiles = await t.run((ctx) =>
 			ctx.db
@@ -828,7 +805,7 @@ describe("file lifecycle (caseFiles reconciliation)", () => {
 		);
 		expect(beforeCaseFiles).toHaveLength(1);
 
-		await t.run((ctx) => deleteCase(ctx, caseId, owner));
+		await deleteCase(t, caseId, owner);
 		await t.finishAllScheduledFunctions(() => {});
 
 		const afterCaseFiles = await t.run((ctx) =>
@@ -848,28 +825,24 @@ describe("file lifecycle (caseFiles reconciliation)", () => {
 		const t = newTestConvex();
 		const owner = await makeAdmin(t);
 		const { storageId, photo } = await makePhoto(t);
-		await t.run((ctx) =>
-			createCase(
-				ctx,
-				casePayload({
-					name: "First",
-					personas: [personaPayload("A", { profilePhoto: photo })],
-				}),
-				owner,
-			),
+		await createCase(
+			t,
+			casePayload({
+				name: "First",
+				personas: [personaPayload("A", { profilePhoto: photo })],
+			}),
+			owner,
 		);
-		const secondId = await t.run((ctx) =>
-			createCase(
-				ctx,
-				casePayload({
-					name: "Second",
-					personas: [personaPayload("A", { profilePhoto: photo })],
-				}),
-				owner,
-			),
+		const secondId = await createCase(
+			t,
+			casePayload({
+				name: "Second",
+				personas: [personaPayload("A", { profilePhoto: photo })],
+			}),
+			owner,
 		);
 
-		await t.run((ctx) => deleteCase(ctx, secondId, owner));
+		await deleteCase(t, secondId, owner);
 
 		const rows = await t.run((ctx) =>
 			ctx.db
@@ -888,31 +861,27 @@ describe("file lifecycle (caseFiles reconciliation)", () => {
 		const t = newTestConvex();
 		const owner = await makeAdmin(t);
 		const { storageId, photo } = await makePhoto(t);
-		const caseId = await t.run((ctx) =>
-			createCase(
-				ctx,
-				casePayload({
-					personas: [
-						personaPayload("A", { profilePhoto: photo }),
-						personaPayload("B", { profilePhoto: photo }),
-					],
-				}),
-				owner,
-			),
+		const caseId = await createCase(
+			t,
+			casePayload({
+				personas: [
+					personaPayload("A", { profilePhoto: photo }),
+					personaPayload("B", { profilePhoto: photo }),
+				],
+			}),
+			owner,
 		);
 
-		await t.run((ctx) =>
-			updateCase(
-				ctx,
-				caseId,
-				casePayload({
-					personas: [
-						personaPayload("A"),
-						personaPayload("B", { profilePhoto: photo }),
-					],
-				}),
-				owner,
-			),
+		await updateCase(
+			t,
+			caseId,
+			casePayload({
+				personas: [
+					personaPayload("A"),
+					personaPayload("B", { profilePhoto: photo }),
+				],
+			}),
+			owner,
 		);
 		let rows = await t.run((ctx) =>
 			ctx.db
@@ -925,15 +894,13 @@ describe("file lifecycle (caseFiles reconciliation)", () => {
 			await t.run((ctx) => ctx.db.system.get("_storage", storageId)),
 		).not.toBeNull();
 
-		await t.run((ctx) =>
-			updateCase(
-				ctx,
-				caseId,
-				casePayload({
-					personas: [personaPayload("A"), personaPayload("B")],
-				}),
-				owner,
-			),
+		await updateCase(
+			t,
+			caseId,
+			casePayload({
+				personas: [personaPayload("A"), personaPayload("B")],
+			}),
+			owner,
 		);
 		rows = await t.run((ctx) =>
 			ctx.db

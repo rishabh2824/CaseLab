@@ -73,6 +73,37 @@ test("an admin edits a case and then deletes it", async ({
 	expect(afterDelete.map((c) => c._id)).not.toContain(caseId);
 });
 
+test("an admin reads a student's session in the past sessions log", async ({
+	page,
+	browser,
+	signInAs,
+	seedCase,
+}) => {
+	const { accessCode, name } = await seedCase({ role: "admin" });
+	const student = await browser.newPage({ baseURL: "http://localhost:4173" });
+	await student.goto("/");
+	await student.getByPlaceholder("Enter access code").fill(accessCode);
+	await student.getByRole("button", { name: "Open Case" }).click();
+	await student
+		.getByPlaceholder("Type your message...")
+		.fill("What vendor do we use?");
+	await student.getByRole("button", { name: "Send" }).click();
+	await expect(student.getByText("Our vendor is Acme Supplies.")).toBeVisible();
+	await student.close();
+
+	await signInAs(page, "admin");
+	await page.goto("/admin");
+	await page.getByRole("link", { name: /View Past Sessions/ }).click();
+	await page
+		.getByRole("row", { name: new RegExp(name) })
+		.getByRole("button", { name: "View" })
+		.click();
+
+	const dialog = page.getByRole("dialog");
+	await expect(dialog.getByText("What vendor do we use?")).toBeVisible();
+	await expect(dialog.getByText("Our vendor is Acme Supplies.")).toBeVisible();
+});
+
 test("a signed-in user who is not on the roster is turned away", async ({
 	page,
 	signInAs,

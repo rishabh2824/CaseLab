@@ -1,10 +1,16 @@
 import { describe, expect, it, vi } from "vitest";
+import {
+	deleteCase,
+	insertPendingReply,
+	newTestConvex,
+	sendTurn,
+	updateCase,
+} from "../../tests/support/convexHelpers";
 import { caseStructure, personaPayload } from "../../tests/support/factories";
 import { api, internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
+import { RETENTION_DAYS } from "../runs";
 import type { CaseStructure } from "../shared/validators";
-import { insertPendingReply, newTestConvex, sendTurn } from "../test.setup";
-import { deleteCase, updateCase } from "./cases";
 
 type T = ReturnType<typeof newTestConvex>;
 
@@ -64,71 +70,138 @@ describe("editing or deleting a case does not wait for its live runs", () => {
 		await t.mutation(api.runs.start, { accessCode: "sterling" });
 
 		await expect(
-			t.run((ctx) =>
-				updateCase(ctx, caseId, payload({ name: "Renamed" }), admin),
-			),
-		).resolves.toBeNull();
-		await expect(
-			t.run((ctx) => deleteCase(ctx, caseId, admin)),
-		).resolves.toBeNull();
+			updateCase(t, caseId, payload({ name: "Renamed" }), admin),
+		).resolves.toBeUndefined();
+		await expect(deleteCase(t, caseId, admin)).resolves.toBeUndefined();
 	});
 });
 
-describe("run destruction is a terminal transition, and must tolerate being applied twice", () => {
-	// Tests that destroying an already-destroyed run is a no-op rather than an error.
-	it("destroy on an already-destroyed run is a no-op, not an error", async () => {
+// Returns every run and turn left in the database.
+const leftovers = (t: T) =>
+	t.run(async (ctx) => ({
+		runs: await ctx.db.query("runs").collect(),
+		turns: await ctx.db.query("turns").collect(),
+	}));
+
+// Inserts a finished turn for persona A in a run.
+const insertDoneTurn = (t: T, runId: Id<"runs">) =>
+	t.run((ctx) =>
+		ctx.db.insert("turns", {
+			runId,
+			personaId: "A",
+			studentMessage: "hello",
+			reply: "hi there",
+			status: "done",
+		}),
+	);
+
+describe("runs are kept for the retention period, then deleted with their turns", () => {
+	// Tests that starting a run snapshots its personas and schedules nothing: runs outlive their expiry.
+	it("start snapshots persona names and roles and schedules no deletion", async () => {
 		const t = newTestConvex();
-		await seedCase(t);
-		const state = await t.mutation(api.runs.start, {
+		await seedCase(t, { duration: 5 });
+		const { runId } = await t.mutation(api.runs.start, {
 			accessCode: "sterling",
 		});
 
-		await t.mutation(internal.runs.destroy, { runId: state.runId });
-		await expect(
-			t.mutation(internal.runs.destroy, { runId: state.runId }),
-		).resolves.toBeNull();
+		const run = await t.run((ctx) => ctx.db.get("runs", runId));
+		expect(run?.personas).toEqual({
+			A: { name: personaPayload("A").name, role: personaPayload("A").role },
+		});
+		expect(
+			await t.run((ctx) =>
+				ctx.db.system.query("_scheduled_functions").collect(),
+			),
+		).toEqual([]);
 	});
 
-	// Tests that destroying a run leaves no orphaned turns, including a pending one.
-	it("leaves no orphaned turns behind", async () => {
-		const t = newTestConvex();
-		await seedCase(t);
-		const state = await t.mutation(api.runs.start, {
-			accessCode: "sterling",
-		});
-		await t.run(async (ctx) => {
-			await ctx.db.insert("turns", {
-				runId: state.runId,
-				personaId: "A",
-				studentMessage: "hello",
-				reply: "hi there",
-				status: "done",
-			});
-		});
-		await insertPendingReply(t, state.runId, "A", "hi");
-
-		await t.mutation(internal.runs.destroy, { runId: state.runId });
-
-		const leftovers = await t.run(async (ctx) => ({
-			run: await ctx.db.get("runs", state.runId),
-			turns: await ctx.db.query("turns").collect(),
-		}));
-		expect(leftovers).toEqual({ run: null, turns: [] });
-	});
-
-	// Tests that startSimulation schedules a destroy that really deletes the run when it fires.
-	it("startSimulation schedules a destroy that actually deletes the run when it fires", async () => {
+	// Tests that the cleanup deletes runs older than the retention period with all their turns, including pending ones, and keeps newer runs.
+	it("deletes only runs older than the retention period, with their turns", async () => {
 		vi.useFakeTimers();
 		try {
 			const t = newTestConvex();
-			await seedCase(t, { duration: 5 });
-			const state = await t.mutation(api.runs.start, {
+			await seedCase(t);
+			const old = await t.mutation(api.runs.start, { accessCode: "sterling" });
+			await insertDoneTurn(t, old.runId);
+			await insertPendingReply(t, old.runId, "A", "hi");
+			vi.advanceTimersByTime((RETENTION_DAYS - 10) * 86_400_000);
+			const recent = await t.mutation(api.runs.start, {
 				accessCode: "sterling",
 			});
+			await insertDoneTurn(t, recent.runId);
+			vi.advanceTimersByTime(11 * 86_400_000);
+
+			await t.mutation(internal.runs.deleteRuns, {});
+
+			const { runs, turns } = await leftovers(t);
+			expect(runs.map((run) => run._id)).toEqual([recent.runId]);
+			expect(turns.map((turn) => turn.runId)).toEqual([recent.runId]);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	// Tests that a run with more turns than one batch deletes is finished by a scheduled continuation.
+	it("continues in a scheduled batch when a run has more turns than one batch", async () => {
+		vi.useFakeTimers();
+		try {
+			const t = newTestConvex();
+			const { caseId } = await seedCase(t);
+			const { runId } = await t.mutation(api.runs.start, {
+				accessCode: "sterling",
+			});
+			for (let i = 0; i < 501; i++) await insertDoneTurn(t, runId);
+
+			await t.mutation(internal.runs.deleteRuns, { caseId });
+			expect((await leftovers(t)).runs).toHaveLength(1);
 
 			await t.finishAllScheduledFunctions(vi.runAllTimers);
+			expect(await leftovers(t)).toEqual({ runs: [], turns: [] });
+		} finally {
+			vi.useRealTimers();
+		}
+	});
 
-			expect(await t.run((ctx) => ctx.db.get("runs", state.runId))).toBeNull();
+	// Tests that a batch running out exactly as it deletes a run still schedules the next batch, which then finds nothing left.
+	it("schedules another batch when the budget runs out on a run's deletion", async () => {
+		vi.useFakeTimers();
+		try {
+			const t = newTestConvex();
+			const { caseId } = await seedCase(t);
+			const { runId } = await t.mutation(api.runs.start, {
+				accessCode: "sterling",
+			});
+			for (let i = 0; i < 499; i++) await insertDoneTurn(t, runId);
+
+			await t.mutation(internal.runs.deleteRuns, { caseId });
+			expect(await leftovers(t)).toEqual({ runs: [], turns: [] });
+			const scheduled = await t.run((ctx) =>
+				ctx.db.system.query("_scheduled_functions").collect(),
+			);
+			expect(scheduled.map((job) => job.name)).toEqual(["runs:deleteRuns"]);
+
+			await t.finishAllScheduledFunctions(vi.runAllTimers);
+			expect(await leftovers(t)).toEqual({ runs: [], turns: [] });
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	// Tests that deleting a case deletes its runs and their turns, however recent.
+	it("deleting a case deletes its runs and their turns", async () => {
+		vi.useFakeTimers();
+		try {
+			const t = newTestConvex();
+			const { caseId, admin } = await seedCase(t);
+			const { runId } = await t.mutation(api.runs.start, {
+				accessCode: "sterling",
+			});
+			await insertDoneTurn(t, runId);
+
+			await deleteCase(t, caseId, admin);
+			await t.finishAllScheduledFunctions(vi.runAllTimers);
+
+			expect(await leftovers(t)).toEqual({ runs: [], turns: [] });
 		} finally {
 			vi.useRealTimers();
 		}
@@ -136,14 +209,14 @@ describe("run destruction is a terminal transition, and must tolerate being appl
 });
 
 describe("reads against a run that has gone away", () => {
-	// Tests that the student-scoped queries return gracefully instead of throwing on a destroyed run.
-	it("the scoped student queries degrade gracefully rather than throwing on a destroyed run", async () => {
+	// Tests that the student-scoped queries return gracefully instead of throwing on a deleted run.
+	it("the scoped student queries degrade gracefully rather than throwing on a deleted run", async () => {
 		const t = newTestConvex();
 		await seedCase(t);
 		const state = await t.mutation(api.runs.start, {
 			accessCode: "sterling",
 		});
-		await t.mutation(internal.runs.destroy, { runId: state.runId });
+		await t.run((ctx) => ctx.db.delete("runs", state.runId));
 
 		await expect(
 			t.query(api.runs.getPersonaHistory, {
@@ -161,7 +234,7 @@ describe("reads against a run that has gone away", () => {
 	});
 
 	// Tests that reads do not look at the clock, while sending a message still refuses an expired run.
-	it("reads an expired run until it is destroyed, while sending to it is refused", async () => {
+	it("reads an expired run, while sending to it is refused", async () => {
 		const t = newTestConvex();
 		await seedCase(t);
 		const state = await t.mutation(api.runs.start, {

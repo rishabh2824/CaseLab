@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
+import { layoutPersonas } from "#lib/case/diagramLayout.js";
 import type { CaseIssue } from "#shared/rules.js";
 import { personaPath, referralPath } from "#shared/rules.js";
 import { CaseGraph } from "../../../src/lib/case/graph.svelte.js";
@@ -12,6 +13,13 @@ import {
 	diagramNodeCount,
 	dragArrow,
 } from "./caseForm/support.js";
+
+// Counts how often the diagram works out where its boxes go.
+vi.mock("#lib/case/diagramLayout.js", async (importOriginal) => {
+	const original =
+		await importOriginal<typeof import("#lib/case/diagramLayout.js")>();
+	return { ...original, layoutPersonas: vi.fn(original.layoutPersonas) };
+});
 
 const arrowCount = () => document.querySelectorAll(".svelte-flow__edge").length;
 const arrow = (fromId: string, toId: string) =>
@@ -243,5 +251,71 @@ describe("dragging an arrow to refer one persona to another", () => {
 		await new Promise((resolve) => setTimeout(resolve, 100));
 
 		expect(graph.referrals).toHaveLength(2);
+	});
+});
+
+describe("keeping the diagram steady as the graph is edited", () => {
+	// Tests that typing in a persona's fields redraws its box without working out the layout again.
+	it("does not re-run the layout when only a name changes", async () => {
+		const graph = sampleGraph();
+		await renderDiagram(graph);
+		const runs = vi.mocked(layoutPersonas).mock.calls.length;
+
+		graph.personas[0]!.name = "Marie";
+
+		await expect.element(diagramNode("Marie")).toBeVisible();
+		expect(layoutPersonas).toHaveBeenCalledTimes(runs);
+	});
+
+	// Tests that the layout does run when a persona or referral is added.
+	it("re-runs the layout when the shape of the graph changes", async () => {
+		const graph = sampleGraph();
+		await renderDiagram(graph);
+		const runs = vi.mocked(layoutPersonas).mock.calls.length;
+
+		graph.addReferral("c");
+
+		await expect.poll(diagramNodeCount).toBe(4);
+		expect(layoutPersonas).toHaveBeenCalledTimes(runs + 1);
+	});
+
+	// Tests that the same diagram keeps running as the graph changes, instead of being thrown away and rebuilt.
+	it("keeps the same diagram when personas are added", async () => {
+		const graph = sampleGraph();
+		await renderDiagram(graph);
+		const flow = document.querySelector(".svelte-flow");
+
+		graph.addReferral("c");
+		await expect.poll(diagramNodeCount).toBe(4);
+
+		expect(document.querySelector(".svelte-flow")).toBe(flow);
+	});
+
+	// Tests that the view refits so every box stays in sight as the graph grows well beyond the starting view.
+	it("refits the view so every persona stays in view as the graph grows", async () => {
+		const graph = sampleGraph();
+		await renderDiagram(graph);
+		let from = "c";
+		for (let i = 0; i < 4; i++) from = graph.addReferral(from).persona.id;
+		await expect.poll(diagramNodeCount).toBe(graph.personas.length);
+
+		await expect
+			.poll(() => {
+				const view = document
+					.querySelector(".svelte-flow")!
+					.getBoundingClientRect();
+				return [...document.querySelectorAll(".svelte-flow__node")].every(
+					(node) => {
+						const box = node.getBoundingClientRect();
+						return (
+							box.left >= view.left - 1 &&
+							box.right <= view.right + 1 &&
+							box.top >= view.top - 1 &&
+							box.bottom <= view.bottom + 1
+						);
+					},
+				);
+			})
+			.toBe(true);
 	});
 });

@@ -12,13 +12,17 @@ a run. In the simulation they message the personas that are available to
 them, keep private notes, watch a clock, and can export their conversations as
 a PDF. A persona can introduce another persona or hand over a file when the
 student meets the conditions the admin wrote for it, and a persona can only be
-available for a limited window. A run lasts the case's duration plus a
-15-minute grace period, capped at 2 hours, and is then deleted with all of its
-messages.
+available for a limited window. A run accepts messages for the case's duration
+plus a 15-minute grace period (a case can set a limit of up to 2 hours; a case
+with no limit lasts 4 hours) and is read-only after that. Runs are kept for 90
+days so admins can review them, then deleted with all of their messages.
 
 **Admins** sign in with Google, and only emails on the admin roster can get in.
 They create cases from scratch, from an existing case as a template, or by
-importing an exported case form. They edit cases and add collaborators.
+importing an exported case form. They edit cases and add collaborators. On the
+past sessions page they read the chats students had in the cases they can edit,
+or download all of them as a zip (one PDF per session plus a CSV of every
+message).
 **Super admins** also manage the roster (adding admins, and deleting them along with
 their cases) and choose which cases are offered as
 templates to every admin. A template is copied without its access code.
@@ -28,9 +32,9 @@ templates to every admin. A template is copied without its access code.
 - **Backend:** [Convex](https://convex.dev) for functions, the reactive
   database and file storage. Auth is [Better Auth](https://better-auth.com)
   with Google sign-in (`@convex-dev/better-auth`). Persona replies come from
-  Claude Sonnet (`anthropic/claude-sonnet-5.5`) and a harassment/nonsense
-  check from Claude Haiku (`anthropic/claude-haiku-5.5`), both through
-  [OpenRouter](https://openrouter.ai) with plain `fetch`.
+  Claude Sonnet (`anthropic/claude-sonnet-5.5`) through
+  [OpenRouter](https://openrouter.ai) with plain `fetch`. The reply format is
+  defined once with [zod](https://zod.dev), which also checks what comes back.
 - **Frontend:** SvelteKit (Svelte 5 runes) as a client-rendered SPA, Tailwind 4,
   Bits UI and svelte-sonner, built with `adapter-static`.
 - **Hosting:** everything runs on Convex. The built frontend is served from
@@ -41,16 +45,17 @@ templates to every admin. A template is copied without its access code.
 
 | Path | What lives there |
 |---|---|
-| `convex/*.ts` | The public Convex functions, one file per area: `admins`, `cases`, `runs`, `turns`, `files`, `uploads`. Also `schema.ts`, `auth.ts` and `http.ts`. |
-| `convex/model/` | Server-only logic behind those functions, as plain functions that take a `ctx` or call the LLM and never register a Convex function (`cases`, `admins`, `runs`, `runView`, `turns`, `flags`, `personaGraph`, `reply`, `llm`, `prompt`, and the others). |
-| `convex/shared/` | Pure code the browser imports too, with no `ctx` and no schema: `rules` (limits and field rules), `caseGraph`, `availability`, `errors` and `validators`. The browser reaches it as `#shared/*`, and the generated API as `#convex/*`. |
+| `convex/*.ts` | The public Convex functions and their handlers, one file per area: `admins`, `cases`, `runs` (including the weekly cleanup of old runs), `turns`, `sessions` (the admins' session logs), `files` (the weekly upload cleanup) and `uploads`. Also `schema.ts`, `auth.ts`, `http.ts` and `crons.ts`. |
+| `convex/model/` | Server-only code used by more than one of those files, as plain functions that take a `ctx` or call the LLM and never register a Convex function: access rules (`caseAccess`, `functions`, `adminLookup`), listing, file, run-loading and transcript helpers (`caseLists`, `files`, `runs`, `transcript`), and the chat pipeline (`reply`, `llm`, `prompt`, `flags`). |
+| `convex/shared/` | Pure code the browser imports too, with no `ctx` and no schema: `rules` (limits and every check a case must pass), `caseGraph`, `availability`, `errors` and `validators`. The browser reaches it as `#shared/*`, and the generated API as `#convex/*`. A test keeps server code out of it. |
 | `src/routes/` | SvelteKit routes: the landing page, `/student`, and `/admin/...`. |
-| `src/lib/` | Components, the student run store, and the case form code (`case/`). |
+| `src/lib/` | Components, the student run store, and the case form code (`case/`). Imported as `#lib/*`, because SvelteKit 3 no longer provides `$lib`. |
 | `tests/`, `e2e-live/` | Frontend unit tests, and Playwright tests against a real local Convex backend. Backend tests sit next to the code in `convex/`. |
 
 ## Setup
 
-Requires Node 26 and pnpm 12.9, plus a Convex account.
+Requires Node 26, the pnpm version pinned by `packageManager` in
+`package.json` (Corepack installs it), and a Convex account.
 
 ```bash
 pnpm install
@@ -126,19 +131,22 @@ A few cautions:
 ## Design notes
 
 **Chat turns are database rows.** Sending a message calls the `turns.sendMessage`
-mutation. It checks the message (50 words at most), saves it, adds a pending
-reply row, and schedules the reply. The student's screen is subscribed to that
-persona's history, so the reply appears when it is saved, and the send box is
-locked exactly while the reply is pending. If a reply fails, or is still
-pending after 30 seconds, the turn is failed: the student's message is removed
-and they are asked to send it again.
+mutation. It checks the message (50 words at most), saves it as a pending
+turn, and schedules the reply. A turn is in one of four states (pending, done,
+flagged or failed), and the schema only lets each state hold the fields that
+belong to it. The student's screen is subscribed to that persona's history, so
+the reply appears when it is saved, and the send box is locked exactly while
+the reply is pending. If a reply fails, or is still pending after 30 seconds,
+the turn is failed: the message goes back into the send box and the student is
+asked to send it again.
 
-**Reply generation.** Each message triggers two OpenRouter calls in parallel: a
-Haiku classifier that flags nonsense or abusive messages, and one Sonnet call
-that writes the reply and decides which referrals and files to unlock, using a
-strict JSON schema. A flagged message gets a boundary reply instead and counts
-as a warning; three warnings end that conversation. Only the last 10 turns are
-sent to the model.
+**Reply generation.** Each message triggers one OpenRouter call to Sonnet. It
+writes the reply, decides which referrals and files to unlock, and flags
+nonsense or abusive messages, all in one strict JSON answer. The schema is built
+for each turn so the model can only name the contacts and files offered in that
+turn, and an answer that breaks it is retried, not trusted. A flagged message
+gets a boundary reply instead; abusive ones count as a warning, and three
+warnings end that conversation. Only the last 10 turns are sent to the model.
 
 **Access control.** Every admin function goes through `adminQuery`,
 `adminMutation` or `superAdminMutation`, built with `convex-helpers`. The
@@ -150,14 +158,28 @@ modules.
 **Files.** Admins upload files straight to Convex storage with short-lived
 upload URLs, and only the resulting storage ids are submitted with the case. A
 `caseFiles` row per case and file counts the references, so a file is deleted
-from storage only when no case uses it any more.
+from storage only when no case uses it any more. A weekly job (Sundays, 07:30 UTC,
+see `convex/crons.ts`) also deletes stored files that no case references, such
+as uploads from a save that never finished.
 
-**Shared code.** The case field rules and messages, the cycle check on
-referrals, and the availability logic each live once in `convex/shared/` and are
-used by both the backend and the browser.
+**Session logs.** Every run is kept for 90 days from its start, with the name
+and role of each persona as they were when it started, so later case edits do
+not change old logs. A weekly job (Sundays, 08:00 UTC) deletes older runs and
+their messages in batches, and deleting a case deletes its runs too. Admins see
+the runs of every case they can edit (owners, edit collaborators and super
+admins); the list reads only the runs, and a session's messages are read only
+when it is opened or downloaded.
+
+**Shared code.** The case rules and messages (required fields, and that
+referrals join real personas without repeating or looping) and the availability
+logic each live once in `convex/shared/` and are used by both the backend and
+the browser, so the form and the server cannot disagree about what a valid case
+is.
 
 ## Working on the Convex code
 
-`AGENTS.md` and `CLAUDE.md` point to `convex/_generated/ai/guidelines.md`, which
-holds the rules for writing Convex code in this repo. Read it before changing
-anything under `convex/`.
+Public functions live in `convex/*.ts` with their handlers inline. Code that
+more than one of them needs goes in `convex/model/`, and code the browser also
+needs goes in `convex/shared/`. Convex's own coding guidelines for AI
+assistants can be installed locally with `npx convex ai-files install`; they
+are not committed.

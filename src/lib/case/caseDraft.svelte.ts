@@ -9,6 +9,7 @@ import {
 	normalizeAccessCode,
 } from "#shared/rules.js";
 import type {
+	CollaboratorAccess,
 	CollaboratorPayload,
 	FileRefPayload,
 } from "#shared/validators.js";
@@ -47,6 +48,8 @@ export class CaseDraft {
 	// Where the saved teaching notes can be downloaded, when editing a case that has them.
 	teachingNotesUrl = $state<string | null>(null);
 	collaborators = $state<CollaboratorPayload[]>([]);
+	// The admin who owns the case: the saved owner when editing, otherwise the viewer. They already have full access, so they cannot also be a collaborator.
+	ownerAdminId = $state<string | null>(null);
 	// False when the loaded case is only shared with the viewer for reading.
 	canEdit = $state(true);
 	readonly graph = new CaseGraph();
@@ -62,6 +65,8 @@ export class CaseDraft {
 	issues: CaseIssue[] = $derived.by(() => {
 		const issues = getCaseIssues({
 			...this.#fields(),
+			collaborators: this.collaborators,
+			ownerAdminId: this.ownerAdminId,
 			personas: this.graph.personas,
 			referrals: this.graph.referrals,
 		});
@@ -117,6 +122,33 @@ export class CaseDraft {
 		this.showErrors = true;
 	}
 
+	// The access an admin has been given on this case, or undefined when they are not a collaborator.
+	collaboratorAccess(
+		adminId: CollaboratorPayload["adminId"],
+	): CollaboratorAccess | undefined {
+		return this.collaborators.find((entry) => entry.adminId === adminId)
+			?.access;
+	}
+
+	// Adds an admin as an edit collaborator, or removes them.
+	setCollaborator(
+		adminId: CollaboratorPayload["adminId"],
+		selected: boolean,
+	): void {
+		this.collaborators = selected
+			? [...this.collaborators, { adminId, access: "edit" }]
+			: this.collaborators.filter((entry) => entry.adminId !== adminId);
+	}
+
+	// Changes the access of an admin who is already a collaborator.
+	setCollaboratorAccess(
+		adminId: CollaboratorPayload["adminId"],
+		access: CollaboratorAccess,
+	): void {
+		const entry = this.collaborators.find((c) => c.adminId === adminId);
+		if (entry) entry.access = access;
+	}
+
 	// Marks one case information field as edited, so only its own error shows before a save.
 	touch(path: FieldPath): void {
 		this.touched[pathKey(path)] = true;
@@ -161,6 +193,7 @@ export class CaseDraft {
 			this.teachingNotesUrl = loaded.teachingNotesUrl;
 			this.canEdit = loaded.canEdit;
 			this.collaborators = loaded.collaborators;
+			this.ownerAdminId = loaded.ownerAdminId;
 			// An older case may predate today's rules, so its editor sees what to fix straight away. A template copy has only just started, and a view-only reader can't fix anything.
 			if (loaded.canEdit) this.revealErrors();
 		}

@@ -3,7 +3,7 @@ import { useMutation, useQuery } from "convex-svelte";
 import { api } from "#convex/api.js";
 import CaseList from "#lib/components/case/CaseList.svelte";
 import TemplateToggle from "#lib/components/case/TemplateToggle.svelte";
-import DeleteDialog from "#lib/components/ui/DeleteDialog.svelte";
+import ConfirmItemDialog from "#lib/components/ui/ConfirmItemDialog.svelte";
 import type { CaseSummary } from "#lib/types.js";
 
 const casesQuery = useQuery(api.cases.listAll, {});
@@ -37,10 +37,10 @@ let pendingDelete = $state<CaseSummary | null>(null);
 	{/snippet}
 </CaseList>
 
-<DeleteDialog
+<ConfirmItemDialog
 	bind:item={pendingDelete}
 	title={(item) => `Delete "${item.name}"?`}
 	description="This also frees its access code for reuse. This cannot be undone."
 	failureMessage="Failed to delete case."
-	onDelete={(item) => deleteCase({ caseId: item._id })}
+	onConfirm={(item) => deleteCase({ caseId: item._id })}
 />

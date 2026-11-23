@@ -1,4 +1,5 @@
-// Pure graph helpers shared by the Convex backend and the browser. No imports, so the client bundle stays small.
+// Pure persona-graph helpers shared by the Convex backend and the browser. The only import is a type, so the client bundle stays small.
+import type { CaseStructure, PersonaPayload } from "./validators";
 
 export type GraphEdge = { fromId: string; toId: string };
 
@@ -27,22 +28,7 @@ export function rootIds(ids: string[], edges: GraphEdge[]): string[] {
 	return ids.filter((id) => !referred.has(id));
 }
 
-// Checks the shape of a case's persona graph and returns the first problem as a message, or null when it is sound. Shared by the server (on save) and the client (on import).
-export function validateStructure({
-	personas,
-	referrals,
-}: {
-	personas: { id: string }[];
-	referrals: GraphEdge[];
-}): string | null {
-	if (personas.length === 0) return "A case needs at least one persona.";
-
-	const ids = personas.map((persona) => persona.id);
-	if (hasCycle(ids, referrals)) return "Referrals can't form a cycle.";
-	return null;
-}
-
-// Whether the referrals contain a cycle, by repeatedly peeling off personas nobody refers to: anything left over sits on or behind a loop.
+// Whether the referrals contain a cycle, by repeatedly peeling off personas nobody refers to: anything left over sits on or behind a loop. Every edge must join two of the given ids.
 export function hasCycle(ids: string[], edges: GraphEdge[]): boolean {
 	const incoming = new Map(ids.map((id) => [id, 0]));
 	for (const edge of edges)
@@ -60,4 +46,20 @@ export function hasCycle(ids: string[], edges: GraphEdge[]): boolean {
 		}
 	}
 	return peeled < ids.length;
+}
+
+export type PersonaIndex = {
+	byId: Map<string, PersonaPayload>;
+	referrals: CaseStructure["referrals"];
+	roots: string[];
+};
+
+// Indexes a case structure for lookups: personas by id, the referral edges, and the name-sorted roots (the personas nobody refers to). The structure is already validated on write.
+export function indexPersonas(structure: CaseStructure): PersonaIndex {
+	const byId = new Map(structure.personas.map((p) => [p.id, p]));
+	const roots = rootIds(
+		structure.personas.map((p) => p.id),
+		structure.referrals,
+	).sort((a, b) => byId.get(a)!.name.localeCompare(byId.get(b)!.name));
+	return { byId, referrals: structure.referrals, roots };
 }

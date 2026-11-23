@@ -77,24 +77,3 @@ export async function listTemplateChoices(
 		a.name.localeCompare(b.name),
 	);
 }
-
-// Returns the name and email of each of a case's authors: the owner first, then collaborators with edit access.
-export async function listCaseAuthors(
-	ctx: QueryCtx,
-	c: Doc<"cases">,
-): Promise<{ name: string; email: string }[]> {
-	const rows = await ctx.db
-		.query("collaborators")
-		.withIndex("by_case_and_admin", (q) => q.eq("caseId", c._id))
-		.collect();
-	const adminIds = [
-		c.ownerAdminId,
-		...rows.filter((row) => row.access === "edit").map((row) => row.adminId),
-	];
-	const admins = await Promise.all(
-		adminIds.map((id) => ctx.db.get("admins", id)),
-	);
-	return admins.flatMap((admin) =>
-		admin ? [{ name: admin.name, email: admin.email }] : [],
-	);
-}

@@ -1,9 +1,13 @@
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { ActionCtx, QueryCtx } from "../_generated/server";
+import type { PersonaIndex } from "../shared/caseGraph";
 import type { PersonaPayload } from "../shared/validators";
-import { generatePersonaReply, RECENT_HISTORY_LIMIT } from "./llm";
-import type { PersonaGraph } from "./personaGraph";
+import {
+	generatePersonaReply,
+	personaReplySchema,
+	RECENT_HISTORY_LIMIT,
+} from "./llm";
 import {
 	type CandidateFile,
 	type CandidateReferral,
@@ -46,7 +50,7 @@ export async function buildTurnContext(
 	ctx: QueryCtx,
 	run: Doc<"runs">,
 	c: Doc<"cases">,
-	graph: PersonaGraph,
+	graph: PersonaIndex,
 	persona: PersonaPayload,
 	beforeCreationTime: number,
 ): Promise<TurnContext> {
@@ -57,7 +61,7 @@ export async function buildTurnContext(
 				run.unlockedAt[referral.toId] === undefined,
 		)
 		.map((referral) => {
-			const referred = graph.personas.get(referral.toId)!;
+			const referred = graph.byId.get(referral.toId)!;
 			return {
 				referredPersonaId: referral.toId,
 				conditionTrigger: referral.conditions,
@@ -94,10 +98,14 @@ export async function buildTurnContext(
 		persona,
 		pendingReferrals,
 		pendingFiles,
-		decisionHistory: turns.flatMap((turn): DecisionMessage[] => [
-			{ role: "user", content: turn.studentMessage },
-			{ role: "assistant", content: turn.reply },
-		]),
+		decisionHistory: turns.flatMap((turn): DecisionMessage[] =>
+			turn.status === "done"
+				? [
+						{ role: "user", content: turn.studentMessage },
+						{ role: "assistant", content: turn.reply },
+					]
+				: [],
+		),
 	};
 }
 
@@ -141,12 +149,13 @@ export async function generateReply(
 		candidateReferrals,
 		candidateFiles,
 	);
-	const generated = await generatePersonaReply({ cacheable: stable, dynamic }, [
-		...context.decisionHistory,
-		{ role: "user", content: message },
-	]);
+	const generated = await generatePersonaReply(
+		{ cacheable: stable, dynamic },
+		[...context.decisionHistory, { role: "user", content: message }],
+		personaReplySchema([...referralByHandle.keys()], [...fileByHandle.keys()]),
+	);
 
-	if (generated.flag === "abuse" || generated.flag === "gibberish") {
+	if (generated.flag !== "none") {
 		await ctx.runMutation(internal.turns.applyFlag, {
 			turnId,
 			personaName: context.persona.name,
@@ -158,19 +167,13 @@ export async function generateReply(
 	const reply = generated.reply.trim();
 	if (!reply) throw new Error("The reply came back empty.");
 
-	// Handles are matched case-insensitively and each at most once.
-	const handles = (list: string[]) => [
-		...new Set(list.map((handle) => handle.trim().toUpperCase())),
-	];
-	const unlockedReferrals = handles(generated.introduce)
-		.map((handle) => referralByHandle.get(handle))
-		.filter((r): r is PendingReferral => r !== undefined)
-		.map((r) => ({ referredPersonaId: r.referredPersonaId }));
-
-	const sharedFiles = handles(generated.sendFiles)
-		.map((handle) => fileByHandle.get(handle))
-		.filter((f): f is PendingFile => f !== undefined)
-		.map((f) => ({ storageId: f.storageId }));
+	// The schema only lets the model name handles it was offered, so each one is in these maps. A handle named twice does no harm: unlocking and sharing are idempotent.
+	const unlockedReferrals = (generated.introduce ?? []).map((handle) => ({
+		referredPersonaId: referralByHandle.get(handle)!.referredPersonaId,
+	}));
+	const sharedFiles = (generated.sendFiles ?? []).map((handle) => ({
+		storageId: fileByHandle.get(handle)!.storageId,
+	}));
 
 	const decisions = { turnId, reply, unlockedReferrals, sharedFiles };
 	const wait = deliverAt === null ? 0 : deliverAt - Date.now();

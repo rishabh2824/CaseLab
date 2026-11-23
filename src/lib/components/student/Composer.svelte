@@ -20,35 +20,48 @@ $effect(() => {
 	if (canType) tick().then(() => chatInputEl?.focus());
 });
 
-// How long the ring takes to reach 90% when the reply has no response delay.
-const QUICK_FILL_MS = 4000;
+// The ring is a circle of path length 100, so a dash offset of N leaves (100 - N)% of it drawn.
+const offsetAt = (percent: number): number => 100 - percent;
+// An ordinary reply fills the ring to 90% in the few seconds it usually takes, then crawls on to 97% so the ring never looks finished before the reply lands.
+const QUICK_PERCENT = 90;
+const QUICK_MS = 4000;
+const END_PERCENT = 97;
+const CRAWL_MS = 30_000;
 
-// Starts the sending ring empty and fills it to 90% in the few seconds most replies take, then crawls to 97% so it never looks finished before the reply lands. A reply held back by a response delay instead fills evenly to 97% by the time it is due, resuming part-way if the page was reloaded.
-function creep(
+// Animates the sending ring. A reply held back by a response delay fills evenly to 97% by the time it is due, resuming part-way if the page was reloaded; any other reply fills quickly and then crawls. The animation is cancelled when the ring goes away.
+function fillRing(
 	sentAt: number | null,
 	deliverAt: number | null,
 ): (ring: SVGCircleElement) => () => void {
 	return (ring) => {
 		const delayMs =
 			sentAt !== null && deliverAt !== null ? deliverAt - sentAt : 0;
-		if (deliverAt !== null && delayMs > QUICK_FILL_MS) {
+		let animation: Animation;
+		if (deliverAt !== null && delayMs > QUICK_MS) {
 			const remainingMs = Math.max(0, deliverAt - Date.now());
 			const filled = Math.min(1, Math.max(0, 1 - remainingMs / delayMs));
-			ring.style.transition = "none";
-			ring.style.strokeDashoffset = String(100 - 97 * filled);
-			ring.getBoundingClientRect();
-			ring.style.transition = `stroke-dashoffset ${remainingMs}ms linear`;
-			ring.style.strokeDashoffset = "3";
-			return () => {};
+			animation = ring.animate(
+				[
+					{ strokeDashoffset: offsetAt(END_PERCENT * filled) },
+					{ strokeDashoffset: offsetAt(END_PERCENT) },
+				],
+				{ duration: remainingMs, easing: "linear", fill: "forwards" },
+			);
+		} else {
+			animation = ring.animate(
+				[
+					{ strokeDashoffset: offsetAt(0), easing: "ease-out" },
+					{
+						strokeDashoffset: offsetAt(QUICK_PERCENT),
+						offset: QUICK_MS / (QUICK_MS + CRAWL_MS),
+						easing: "linear",
+					},
+					{ strokeDashoffset: offsetAt(END_PERCENT) },
+				],
+				{ duration: QUICK_MS + CRAWL_MS, fill: "forwards" },
+			);
 		}
-		ring.getBoundingClientRect();
-		ring.style.strokeDashoffset = "10";
-		const crawl = setTimeout(() => {
-			ring.style.transitionDuration = "30000ms";
-			ring.style.transitionTimingFunction = "linear";
-			ring.style.strokeDashoffset = "3";
-		}, QUICK_FILL_MS);
-		return () => clearTimeout(crawl);
+		return () => animation.cancel();
 	};
 }
 
@@ -123,7 +136,7 @@ async function handleSend(): Promise<void> {
 			<svg viewBox="0 0 24 24" class="size-5 -rotate-90" fill="none" stroke="currentColor" stroke-width="3" role="status" aria-label="Sending">
 				<circle cx="12" cy="12" r="9" stroke-opacity="0.25" />
 				<circle
-					{@attach creep(run.replySentAt, run.replyDeliverAt)}
+					{@attach fillRing(run.replySentAt, run.replyDeliverAt)}
 					cx="12"
 					cy="12"
 					r="9"
@@ -131,7 +144,6 @@ async function handleSend(): Promise<void> {
 					stroke-dasharray="100"
 					stroke-dashoffset="100"
 					stroke-linecap="round"
-					class="transition-[stroke-dashoffset] duration-[4000ms] ease-out"
 				/>
 			</svg>
 		{:else}

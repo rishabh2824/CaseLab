@@ -135,7 +135,7 @@ export function makeContact(overrides: Partial<Contact> = {}): Contact {
 		role: "Chief Financial Officer",
 		profilePhotoUrl: null,
 		availabilityDuration: null,
-		availableAt: 0,
+		availableAfterMs: 0,
 		isReferred: false,
 		chatEnded: false,
 		...overrides,
@@ -176,7 +176,8 @@ export function makeRunState(overrides: Partial<StartedRun> = {}): StartedRun {
 export const message = (
 	role: "user" | "assistant",
 	content: string,
-): ChatMessage => ({ role, content });
+	sentAt = 0,
+): ChatMessage => ({ role, content, sentAt });
 
 // Builds a persona payload with defaults.
 export function makePersonaPayload(
@@ -190,5 +191,18 @@ export function makePersonaPayload(
 		personalityTraits: "",
 		files: [],
 		...overrides,
+	};
+}
+
+// Builds the signed-in admin as the admin pages receive it from context.
+export function makeViewer(role: "admin" | "super" = "admin") {
+	return {
+		admin: {
+			_id: "viewer-1" as Id<"admins">,
+			email: "viewer@wisc.edu",
+			name: "Viewer",
+			role,
+		},
+		isSuper: role === "super",
 	};
 }
