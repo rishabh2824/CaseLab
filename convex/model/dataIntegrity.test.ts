@@ -169,12 +169,12 @@ describe("simulation duration", () => {
 		const admin = await makeAdmin(t);
 		const caseId = await createCase(
 			t,
-			casePayload({ duration: 120, accessCode: "capped" }),
+			casePayload({ duration: 120, accessCode: "cappedcase" }),
 			admin,
 		);
 		const c = (await t.run((ctx) => ctx.db.get("cases", caseId)))!;
 		const state = await t.mutation(api.runs.start, {
-			accessCode: "capped",
+			accessCode: "cappedcase",
 		});
 		const run = (await t.run((ctx) => ctx.db.get("runs", state.runId)))!;
 

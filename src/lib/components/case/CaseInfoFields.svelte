@@ -71,7 +71,7 @@ const errorOf = (field: Field): string | undefined =>
 
 		<TextField
 			label="Access code"
-			help="Students type this to open the case. Letters only, and no other case can use it."
+			help="Students type this to open the case. At least 7 letters, numbers or dashes, not case sensitive, and no other case can use it."
 			id={idOf("accessCode")}
 			required
 			error={errorOf("accessCode")}

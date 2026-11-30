@@ -5,7 +5,10 @@ export const MAX_DURATION_MINUTES = 120;
 
 export const MAX_MESSAGE_WORDS = 50;
 
-export const ACCESS_CODE_FORMAT = /^[a-z]+$/;
+// Access codes are letters, numbers and dashes. Matching happens after normalizing, so letter case never matters.
+export const ACCESS_CODE_FORMAT = /^[a-z0-9-]+$/;
+
+export const ACCESS_CODE_MIN_LENGTH = 7;
 
 // Trims and lower-cases an access code, so every place that stores, compares or looks one up agrees on its form.
 export const normalizeAccessCode = (value: string): string =>
@@ -161,7 +164,12 @@ export function getCaseIssues({
 		issues.push({
 			path: casePath("accessCode"),
 			message:
-				"Access code can only contain letters, with no spaces or numbers.",
+				"Access code can only contain letters, numbers and dashes, with no spaces.",
+		});
+	} else if (code.length < ACCESS_CODE_MIN_LENGTH) {
+		issues.push({
+			path: casePath("accessCode"),
+			message: `Access code must be at least ${ACCESS_CODE_MIN_LENGTH} characters.`,
 		});
 	}
 

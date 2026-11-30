@@ -46,7 +46,7 @@ export function uniqueAccessCode(): string {
 		letters = String.fromCharCode(97 + (n % 26)) + letters;
 		n = Math.floor(n / 26);
 	}
-	return `code${letters}`;
+	return `testcode${letters}`;
 }
 
 // Builds a referral edge payload.

@@ -149,10 +149,10 @@ describe("template mode", () => {
 			.not.toHaveAttribute("aria-invalid");
 		expect(getTemplate).toHaveBeenCalledWith({ caseId: template._id });
 
-		await field("Access code").fill("fresh");
+		await field("Access code").fill("fresh-code");
 		await saveButton().click();
 		await vi.waitFor(() => expect(createRequests).toHaveLength(1));
-		expect(createRequests[0]?.accessCode).toBe("fresh");
+		expect(createRequests[0]?.accessCode).toBe("fresh-code");
 	});
 });
 

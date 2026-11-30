@@ -59,19 +59,37 @@ describe("getCaseIssues", () => {
 		]);
 	});
 
-	// Tests that an access code must be letters only.
-	it.each(["case1", "two words", "case-one", "café", "🙂"])(
+	// Tests that an access code may only use letters, numbers and dashes.
+	it.each(["two words", "case_one", "café-123", "🙂🙂🙂🙂🙂🙂🙂"])(
 		"rejects the access code %s",
 		(accessCode) => {
 			expect(messages({ accessCode })).toEqual([
-				"Access code can only contain letters, with no spaces or numbers.",
+				"Access code can only contain letters, numbers and dashes, with no spaces.",
 			]);
+		},
+	);
+
+	// Tests that an access code needs at least 7 characters once trimmed.
+	it.each(["abc", "ab-12", "  abcdef  "])(
+		"rejects the too-short access code %s",
+		(accessCode) => {
+			expect(messages({ accessCode })).toEqual([
+				"Access code must be at least 7 characters.",
+			]);
+		},
+	);
+
+	// Tests that numbers and dashes are allowed, and the minimum length is inclusive.
+	it.each(["abcdefg", "case-101", "1234567", "-------"])(
+		"accepts the access code %s",
+		(accessCode) => {
+			expect(messages({ accessCode })).toEqual([]);
 		},
 	);
 
 	// Tests that letter case and padding in an access code are ignored, since it is stored lower-cased and trimmed.
 	it("accepts an access code in any letter case", () => {
-		expect(messages({ accessCode: "  Sterling " })).toEqual([]);
+		expect(messages({ accessCode: "  Sterling-42 " })).toEqual([]);
 	});
 
 	// Tests that the time limit must be a whole number within the run lifetime.
