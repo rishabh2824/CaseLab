@@ -30,6 +30,8 @@ export default defineSchema({
 		accessCode: v.string(),
 		ownerAdminId: v.id("admins"),
 		isTemplate: v.boolean(),
+		// What students see under "About this case": authors, sources and the like.
+		about: v.optional(v.string()),
 		teachingNotes: v.optional(fileRefValidator),
 		structure: caseStructureValidator,
 	})

@@ -48,10 +48,7 @@ class FakeRun implements PageRunStore {
 		name: "Sterling Industries",
 		brief: "Reduce costs.",
 		duration: null,
-		authors: [
-			{ name: "Olive Owner", email: "olive@example.com" },
-			{ name: "Edith Editor", email: "edith@example.com" },
-		],
+		about: "By Olive Owner.\n\nContact: olive@example.com",
 	});
 	totalDurationSeconds = $state<number | null>(null);
 	activeMessages = $state<ChatMessage[]>([]);
@@ -440,35 +437,44 @@ describe("notes and ending", () => {
 	});
 });
 
-describe("authors", () => {
-	// Tests that the header shows each author's name beside the case name.
-	it("lists the authors beside the case name", async () => {
+describe("about this case", () => {
+	const link = () => page.getByRole("button", { name: "About this case" });
+	const popover = () => page.getByRole("dialog", { name: "About this case" });
+
+	// Tests that no name or email shows until the student asks for the About text.
+	it("shows only the link beside the case name", async () => {
 		await render(StudentPage);
-		const line = page.elementLocator(
-			page.getByText("Sterling Industries").element().parentElement!,
+		await expect.element(link()).toBeVisible();
+		await expect.element(page.getByText(/Olive Owner/)).not.toBeInTheDocument();
+	});
+
+	// Tests that hovering opens the text, with its line breaks kept.
+	it("opens on hover, keeping line breaks", async () => {
+		await render(StudentPage);
+		await link().hover();
+		await expect.element(popover()).toBeVisible();
+		const text = page.getByText(/Olive Owner/).element() as HTMLElement;
+		// biome-ignore lint/performance/useDomNodeTextContent: only innerText shows whether CSS kept the line breaks.
+		expect(text.innerText).toBe(
+			"By Olive Owner.\n\nContact: olive@example.com",
 		);
-		await expect.element(line.getByText("Olive Owner")).toBeVisible();
-		await expect.element(line.getByText("Edith Editor")).toBeVisible();
 	});
 
-	// Tests that hovering an author's name shows that author's own email.
-	it("shows an author's email on hover", async () => {
+	// Tests that a click opens the text, which phones and tablets rely on, and that Escape closes it.
+	it("opens on click and closes on Escape", async () => {
 		await render(StudentPage);
-		await page.getByText("Edith Editor").hover();
-		await expect
-			.element(page.getByText("edith@example.com").first())
-			.toBeVisible();
-		await expect
-			.element(page.getByText("olive@example.com"))
-			.not.toBeInTheDocument();
+		await link().click();
+		await expect.element(popover()).toBeVisible();
+		await userEvent.keyboard("{Escape}");
+		await expect.element(popover()).not.toBeInTheDocument();
 	});
 
-	// Tests that only the case name is shown when the case has no authors to credit.
-	it("shows no authors when there are none", async () => {
-		run.caseData = { ...run.caseData!, authors: [] };
+	// Tests that a case with no About text shows just its name.
+	it("shows no link when the case has no About text", async () => {
+		run.caseData = { ...run.caseData!, about: null };
 		await render(StudentPage);
 		await expect.element(page.getByText("Sterling Industries")).toBeVisible();
-		await expect.element(page.getByText("Olive Owner")).not.toBeInTheDocument();
+		await expect.element(link()).not.toBeInTheDocument();
 	});
 
 	// Tests that the old floating Authors and Contact buttons are gone.

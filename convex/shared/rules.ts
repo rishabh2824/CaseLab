@@ -5,6 +5,8 @@ export const MAX_DURATION_MINUTES = 120;
 
 export const MAX_MESSAGE_WORDS = 50;
 
+export const MAX_ABOUT_LENGTH = 600;
+
 // Access codes are letters, numbers and dashes. Matching happens after normalizing, so letter case never matters.
 export const ACCESS_CODE_FORMAT = /^[a-z0-9-]+$/;
 
@@ -29,6 +31,7 @@ export type CaseIssue = {
 type CaseForIssues = {
 	name: string;
 	brief: string;
+	about?: string;
 	accessCode: string;
 	duration: number | null;
 	collaborators: { adminId: string }[];
@@ -51,7 +54,13 @@ export const PERSONAS_PATH: FieldPath = ["personas"];
 
 // A case-level field.
 export const casePath = (
-	field: "name" | "brief" | "accessCode" | "duration" | "collaborators",
+	field:
+		| "name"
+		| "brief"
+		| "accessCode"
+		| "duration"
+		| "collaborators"
+		| "about",
 ): FieldPath => [field];
 
 // A field in a persona's editor.
@@ -132,6 +141,7 @@ export function getGraphIssues(
 export function getCaseIssues({
 	name,
 	brief,
+	about = "",
 	accessCode,
 	duration,
 	collaborators,
@@ -199,6 +209,14 @@ export function getCaseIssues({
 			path: casePath("collaborators"),
 			message:
 				"The owner already has full access. Remove them from the collaborators.",
+		});
+	}
+
+	const aboutLength = about.trim().length;
+	if (aboutLength > MAX_ABOUT_LENGTH) {
+		issues.push({
+			path: casePath("about"),
+			message: `About this case can be at most ${MAX_ABOUT_LENGTH} characters. It is ${aboutLength} now.`,
 		});
 	}
 

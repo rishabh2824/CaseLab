@@ -17,7 +17,7 @@ type Props = {
 
 let { draft, allAdmins, adminsLoading }: Props = $props();
 
-type Field = "name" | "brief" | "duration" | "accessCode";
+type Field = "name" | "brief" | "duration" | "accessCode" | "about";
 
 // The id of a case field's form control, and the problem to show on it.
 const idOf = (field: Field): string => fieldDomId(casePath(field));
@@ -99,4 +99,14 @@ const errorOf = (field: Field): string | undefined =>
 			{adminsLoading}
 		/>
 	</div>
+
+	<TextAreaField
+		label="About this case"
+		help="Optional. Students see this when they roll over ‘About this case’ next to the case name. Ideas: who wrote it, the original author if adapted, sources, a contact email."
+		id={idOf("about")}
+		rows={4}
+		error={errorOf("about")}
+		bind:value={draft.about}
+		oninput={() => draft.touch(casePath("about"))}
+	/>
 </div>

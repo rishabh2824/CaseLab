@@ -14,14 +14,14 @@ type Props = {
 
 let { draft, allAdmins, adminsLoading }: Props = $props();
 
-// Anyone but the owner, who already has full access. Super admins stay selectable so they can be credited as authors.
+// Anyone but the owner, who already has full access.
 const selectableAdmins = $derived(
 	allAdmins.filter((admin) => admin._id !== draft.ownerAdminId),
 );
 </script>
 
 <div class="flex flex-col gap-1.5">
-	<Hint text="Edit collaborators can change this case like the owner. View-only collaborators can read it and copy it as a template.">
+	<Hint text="Collaborators can edit this case. They are not shown to students.">
 		{#snippet children(hintProps)}
 			<span {...hintProps} class="{HINT_CLASS} w-fit text-xs font-medium text-stone-soft">Collaborators</span>
 		{/snippet}

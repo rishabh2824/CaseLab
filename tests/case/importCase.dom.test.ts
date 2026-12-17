@@ -40,6 +40,7 @@ const baseCaseFields = {
 	duration: null as number | null,
 	brief: "Brief",
 	commonInformation: "Shared context",
+	about: "",
 };
 
 describe("parseHTMLForm — file shape", () => {
@@ -96,6 +97,7 @@ describe("parseHTMLForm — field extraction", () => {
 			duration: 45,
 			brief: "  Read this first.  ",
 			commonInformation: "  Shared budget context.  ",
+			about: "",
 			personas: [persona],
 			referrals: [],
 		});

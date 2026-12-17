@@ -130,6 +130,7 @@ export function parseHTMLForm(htmlText: string): ImportedCaseData {
 		),
 		brief: fieldValue(doc, "initial_brief").trim(),
 		commonInformation: fieldValue(doc, "common_information").trim(),
+		about: fieldValue(doc, "about").trim(),
 		personas,
 		referrals,
 	};

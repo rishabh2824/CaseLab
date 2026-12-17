@@ -17,6 +17,7 @@ describe("buildHTMLForm", () => {
 				duration: null,
 				brief: "",
 				commonInformation: "",
+				about: "",
 			}),
 		);
 		const cards = doc.querySelectorAll(".persona-card");
@@ -35,6 +36,7 @@ describe("buildHTMLForm", () => {
 				duration: null,
 				brief: "Brief",
 				commonInformation: "",
+				about: "",
 				personas: [root, referred],
 				referrals: [makeReferral(root.id, referred.id)],
 			}),
@@ -72,6 +74,7 @@ describe("buildHTMLForm", () => {
 						duration: null,
 						brief: "Brief",
 						commonInformation: "",
+						about: "",
 						personas: [persona],
 						referrals: [],
 					}),
@@ -96,6 +99,7 @@ describe("buildHTMLForm", () => {
 					duration: null,
 					brief: "Brief",
 					commonInformation: "",
+					about: "",
 					personas: [persona],
 					referrals: [],
 				}),
@@ -148,6 +152,7 @@ describe("buildHTMLForm's embedded script", () => {
 				duration: null,
 				brief: "Brief",
 				commonInformation: "",
+				about: "",
 			}),
 		);
 		const before = new Set(
@@ -184,6 +189,7 @@ describe("buildHTMLForm's embedded script", () => {
 				duration: null,
 				brief: "Brief",
 				commonInformation: "",
+				about: "",
 				personas: [a, b, c],
 				referrals: [makeReferral(a.id, b.id), makeReferral(b.id, c.id)],
 			}),
@@ -213,6 +219,7 @@ describe("buildHTMLForm's embedded script", () => {
 				duration: null,
 				brief: "Brief",
 				commonInformation: "",
+				about: "",
 				personas: [a, d, c],
 				referrals: [makeReferral(a.id, c.id), makeReferral(d.id, c.id)],
 			}),
@@ -240,6 +247,7 @@ describe("buildHTMLForm's embedded script", () => {
 				duration: null,
 				brief: "Brief",
 				commonInformation: "",
+				about: "",
 				personas: [persona],
 				referrals: [],
 			}),
@@ -259,6 +267,7 @@ describe("buildHTMLForm's embedded script", () => {
 				duration: null,
 				brief: "Brief",
 				commonInformation: "",
+				about: "",
 			}),
 		);
 

@@ -55,6 +55,7 @@ type GeneratedCase = {
 	duration: number | null;
 	brief: string;
 	commonInformation: string;
+	about: string;
 	personas: Array<Persona & { knownFacts: string; personalityTraits: string }>;
 	referrals: ReferralEdge[];
 };
@@ -86,6 +87,7 @@ const caseArb: fc.Arbitrary<GeneratedCase> = fc
 				textArb,
 				textArb,
 				textArb,
+				textArb,
 				fc.option(fc.integer({ min: 0, max: 600 }), { nil: null }),
 			)
 			.map(
@@ -98,6 +100,7 @@ const caseArb: fc.Arbitrary<GeneratedCase> = fc
 					accessCode,
 					brief,
 					commonInformation,
+					about,
 					duration,
 				]) => {
 					const personas: Array<
@@ -139,6 +142,7 @@ const caseArb: fc.Arbitrary<GeneratedCase> = fc
 						duration,
 						brief,
 						commonInformation,
+						about,
 						personas,
 						referrals,
 					};
@@ -162,6 +166,7 @@ describe("buildHTMLForm / parseHTMLForm round trip", () => {
 				expect(data.accessCode).toBe(generated.accessCode.trim());
 				expect(data.brief).toBe(generated.brief.trim());
 				expect(data.commonInformation).toBe(generated.commonInformation.trim());
+				expect(data.about).toBe(generated.about.replace(/\r\n?/g, "\n").trim());
 				expect(data.duration).toBe(generated.duration);
 
 				expect(data.personas).toHaveLength(generated.personas.length);

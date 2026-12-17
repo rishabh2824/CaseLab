@@ -234,6 +234,7 @@ export function buildHTMLForm({
 	duration,
 	brief,
 	commonInformation,
+	about,
 	personas,
 	referrals,
 }: BuildHTMLFormInput): string {
@@ -302,6 +303,13 @@ export function buildHTMLForm({
 													hint: "Shared context every persona in this case implicitly knows.",
 													value: commonInformation,
 													rows: 5,
+												})}
+                        ${fields({
+													field: "about",
+													label: "About This Case",
+													hint: "Optional. Students see this next to the case name: who wrote it, the original author if adapted, sources, a contact email.",
+													value: about,
+													rows: 4,
 												})}
                     </section>
 

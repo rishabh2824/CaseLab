@@ -164,7 +164,7 @@ export function makeRunState(overrides: Partial<StartedRun> = {}): StartedRun {
 			name: "Sterling Industries",
 			brief: "Reduce office supply costs.",
 			duration: 45,
-			authors: [{ name: "Olive Owner", email: "olive@example.com" }],
+			about: "Written by Olive Owner.",
 		},
 		contacts: [makeContact()],
 		sharedFiles: [],

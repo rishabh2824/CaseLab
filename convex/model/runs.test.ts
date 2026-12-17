@@ -102,12 +102,7 @@ describe("startSimulation", () => {
 			name: "Acme Case",
 			brief: "Do the thing.",
 			duration: 30,
-			authors: [
-				{
-					name: "Test Admin",
-					email: expect.stringContaining("@test.caselab.invalid"),
-				},
-			],
+			about: null,
 		});
 		expect(state.contacts).toHaveLength(2);
 		expect(new Set(state.contacts.map((c) => c.id))).toEqual(

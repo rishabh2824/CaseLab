@@ -46,6 +46,7 @@ function exportFile(name = "Imported Case") {
 		duration: 30,
 		brief: "Imported brief",
 		commonInformation: "Imported background",
+		about: "",
 		personas: [],
 		referrals: [],
 	});
@@ -87,6 +88,7 @@ describe("import", () => {
 			duration: 30,
 			brief: "Original brief",
 			commonInformation: "Original background",
+			about: "",
 			personas: [root, referred],
 			referrals: [makeReferral("root1", "ref1", "always")],
 		});

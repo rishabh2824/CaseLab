@@ -44,6 +44,7 @@ export class CaseDraft {
 	commonInformation = $state("");
 	duration = $state<number | null>(null);
 	accessCode = $state("");
+	about = $state("");
 	teachingNotes = $state<File | FileRefPayload | null>(null);
 	// Where the saved teaching notes can be downloaded, when editing a case that has them.
 	teachingNotesUrl = $state<string | null>(null);
@@ -87,7 +88,7 @@ export class CaseDraft {
 		this.#baseline !== null && this.#snapshot() !== this.#baseline,
 	);
 
-	// The five case information fields, listed once for the snapshot, the export and the submit.
+	// The six case information fields, listed once for the snapshot, the export and the submit.
 	#fields(): CaseInfo {
 		return {
 			name: this.name,
@@ -95,6 +96,7 @@ export class CaseDraft {
 			commonInformation: this.commonInformation,
 			duration: this.duration,
 			accessCode: this.accessCode,
+			about: this.about,
 		};
 	}
 
@@ -167,6 +169,7 @@ export class CaseDraft {
 			this.name.trim() ||
 				this.brief.trim() ||
 				this.accessCode.trim() ||
+				this.about.trim() ||
 				this.graph.personas.length > 0,
 		);
 	}
@@ -176,6 +179,7 @@ export class CaseDraft {
 		this.name = loaded.name;
 		this.brief = loaded.brief;
 		this.commonInformation = loaded.commonInformation;
+		this.about = loaded.about ?? "";
 		this.duration = loaded.duration ?? null;
 		// The form edits missing values as null, so the snapshot taken below matches what an edit produces.
 		this.graph.load({
@@ -206,6 +210,7 @@ export class CaseDraft {
 		this.accessCode = data.accessCode;
 		this.brief = data.brief;
 		this.commonInformation = data.commonInformation;
+		this.about = data.about;
 		this.duration = data.duration;
 		this.graph.load({
 			personas: data.personas,

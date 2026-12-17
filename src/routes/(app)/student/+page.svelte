@@ -1,9 +1,10 @@
 <script lang="ts">
+import { Popover } from "bits-ui";
 import { onMount } from "svelte";
 import ChatPanel from "#lib/components/student/ChatPanel.svelte";
 import ContactList from "#lib/components/student/ContactList.svelte";
 import SidePanel from "#lib/components/student/SidePanel.svelte";
-import Hint, { HINT_CLASS } from "#lib/components/ui/Hint.svelte";
+import { HINT_CLASS } from "#lib/components/ui/Hint.svelte";
 import { createRunStore } from "#lib/student/run.svelte.js";
 
 const run = createRunStore();
@@ -24,14 +25,24 @@ onMount(() => {
 					<h1 class="font-display text-base font-semibold tracking-tight text-ink">Wisconsin Case Lab</h1>
 					<p class="flex flex-wrap items-center gap-x-2.5 text-xs text-stone-soft">
 						<span>{run.caseData?.name ?? 'Loading case…'}</span>
-						{#each run.caseData?.authors ?? [] as author, index (index)}
+						{#if run.caseData?.about}
 							<span class="h-3 w-px bg-line" aria-hidden="true"></span>
-							<Hint text={author.email}>
-								{#snippet children(hintProps)}
-									<span {...hintProps} class={HINT_CLASS}>{author.name}</span>
-								{/snippet}
-							</Hint>
-						{/each}
+							<!-- A popover rather than a tooltip, so that a tap opens it on phones and tablets. -->
+							<Popover.Root>
+								<Popover.Trigger openOnHover openDelay={150} class={HINT_CLASS}>About this case</Popover.Trigger>
+								<Popover.Portal>
+									<Popover.Content
+										aria-label="About this case"
+										align="start"
+										sideOffset={6}
+										collisionPadding={8}
+										class="z-50 max-h-(--bits-popover-content-available-height) max-w-xs overflow-y-auto rounded-lg bg-ink px-3 py-2 text-xs leading-relaxed text-white shadow-soft"
+									>
+										<p class="whitespace-pre-wrap wrap-break-word">{run.caseData.about}</p>
+									</Popover.Content>
+								</Popover.Portal>
+							</Popover.Root>
+						{/if}
 					</p>
 				</div>
 			</div>

@@ -79,7 +79,7 @@ const caseData = {
 	name: "Sterling Industries",
 	brief: "Reduce office supply costs.",
 	duration: null as number | null,
-	authors: [{ name: "Olive Owner", email: "olive@example.com" }],
+	about: "Written by Olive Owner.",
 };
 
 const disposers: (() => void)[] = [];

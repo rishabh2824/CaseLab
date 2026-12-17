@@ -33,6 +33,7 @@ export const casePayloadArgs = {
 	accessCode: v.string(),
 	structure: caseStructureValidator,
 	teachingNotes: v.optional(fileRefValidator),
+	about: v.optional(v.string()),
 	collaborators: v.array(collaboratorValidator),
 };
 export type CasePayload = ObjectType<typeof casePayloadArgs>;
@@ -121,6 +122,7 @@ async function resolveCasePayload(
 		duration: number | undefined;
 		structure: CaseStructure;
 		teachingNotes: FileRefPayload | undefined;
+		about: string | undefined;
 	};
 	storageIds: Set<Id<"_storage">>;
 }> {
@@ -154,6 +156,7 @@ async function resolveCasePayload(
 			duration: payload.duration,
 			structure: trimStructure(payload.structure),
 			teachingNotes: payload.teachingNotes,
+			about: payload.about?.trim() || undefined,
 		},
 		storageIds,
 	};

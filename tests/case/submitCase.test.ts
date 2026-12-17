@@ -94,6 +94,7 @@ function baseInput(overrides: Partial<SubmitCaseInput> = {}): SubmitCaseInput {
 		name: "Sterling Industries",
 		brief: "Reduce office supply costs.",
 		commonInformation: "Background context.",
+		about: "",
 		duration: 45,
 		accessCode: "abc",
 		personas: [],
@@ -435,6 +436,7 @@ describe("submitCase — full payload", () => {
 
 		expect(createRequests[0]).toMatchInlineSnapshot(`
 			{
+			  "about": "",
 			  "accessCode": "abc",
 			  "brief": "Reduce office supply costs.",
 			  "collaborators": [

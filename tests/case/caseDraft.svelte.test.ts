@@ -163,6 +163,7 @@ describe("CaseDraft", () => {
 			duration: null,
 			brief: "Brief",
 			commonInformation: "",
+			about: "",
 			personas: [],
 			referrals: [],
 		});

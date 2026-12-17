@@ -45,6 +45,7 @@ export type CaseInfo = {
 	commonInformation: string;
 	duration: number | null;
 	accessCode: string;
+	about: string;
 };
 
 // What the backend returns to the client, derived from the functions themselves.

@@ -103,27 +103,6 @@ async function toSharedFileOut(ctx: QueryCtx, file: FileRefPayload) {
 	};
 }
 
-// Returns the name and email of each of a case's authors: the owner first, then collaborators with edit access.
-async function listCaseAuthors(
-	ctx: QueryCtx,
-	c: Doc<"cases">,
-): Promise<{ name: string; email: string }[]> {
-	const rows = await ctx.db
-		.query("collaborators")
-		.withIndex("by_case_and_admin", (q) => q.eq("caseId", c._id))
-		.collect();
-	const adminIds = [
-		c.ownerAdminId,
-		...rows.filter((row) => row.access === "edit").map((row) => row.adminId),
-	];
-	const admins = await Promise.all(
-		adminIds.map((id) => ctx.db.get("admins", id)),
-	);
-	return admins.flatMap((admin) =>
-		admin ? [{ name: admin.name, email: admin.email }] : [],
-	);
-}
-
 // Loads a persona's turns for a run, oldest first.
 async function queryPersonaTurns(
 	ctx: QueryCtx,
@@ -201,7 +180,7 @@ export const get = query({
 				name: c.name,
 				brief: c.brief,
 				duration: c.duration ?? null,
-				authors: await listCaseAuthors(ctx, c),
+				about: c.about ?? null,
 			},
 			contacts,
 			sharedFiles,

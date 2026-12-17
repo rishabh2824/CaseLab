@@ -6,6 +6,7 @@ import {
 	makeAdmin,
 	newTestConvex,
 	updateCase,
+	withAdmin,
 } from "../tests/support/convexHelpers";
 import {
 	fileEntry,
@@ -272,7 +273,7 @@ describe("replaceCollaborators row stability (via updateCase)", () => {
 });
 
 describe("collaborator validation (via createCase)", () => {
-	// Tests that a super admin can be added as a collaborator so they can be credited as an author.
+	// Tests that a super admin can be added as a collaborator.
 	it("accepts a super admin as a collaborator", async () => {
 		const t = newTestConvex();
 		const owner = await makeAdmin(t);
@@ -294,70 +295,55 @@ describe("collaborator validation (via createCase)", () => {
 	});
 });
 
-describe("a run's case authors", () => {
-	const named = (t: ReturnType<typeof newTestConvex>, name: string) =>
-		t.run(async (ctx) => {
-			const id = await ctx.db.insert("admins", {
-				email: `${name.toLowerCase()}@test.caselab.invalid`,
-				name,
-				role: "admin",
-			});
-			return (await ctx.db.get("admins", id))!;
-		});
-
-	// Starts a run on the case with the access code and returns the authors the student sees.
-	const authorsOf = async (
+describe("a case's About text", () => {
+	// Starts a run on the case with the access code and returns the About text the student sees.
+	const aboutOf = async (
 		t: ReturnType<typeof newTestConvex>,
 		accessCode: string,
 	) => {
 		const { runId } = await t.mutation(api.runs.start, { accessCode });
-		return (await t.query(api.runs.get, { runId })).case.authors;
+		return (await t.query(api.runs.get, { runId })).case.about;
 	};
 
-	// Tests that the owner comes first, followed by edit collaborators only.
-	it("lists the owner then edit collaborators, leaving out view-only ones", async () => {
+	// Tests that students get the text trimmed, with its line breaks kept, and that clearing it removes it.
+	it("reaches students with its line breaks, and can be cleared", async () => {
 		const t = newTestConvex();
-		const owner = await named(t, "Olive");
-		const editor = await named(t, "Edith");
-		const viewer = await named(t, "Vera");
+		const owner = await makeAdmin(t);
 		const payload = casePayload({
-			collaborators: [
-				{ adminId: viewer._id, access: "view" },
-				{ adminId: editor._id, access: "edit" },
-			],
+			about: "  By Olive Owner.\n\nAdapted from a staff interview.  ",
 		});
-		await createCase(t, payload, owner);
-		await expect(authorsOf(t, payload.accessCode)).resolves.toEqual([
-			{ name: "Olive", email: "olive@test.caselab.invalid" },
-			{ name: "Edith", email: "edith@test.caselab.invalid" },
-		]);
+		const caseId = await createCase(t, payload, owner);
+		await expect(aboutOf(t, payload.accessCode)).resolves.toBe(
+			"By Olive Owner.\n\nAdapted from a staff interview.",
+		);
+
+		await updateCase(t, caseId, { ...payload, about: "   " }, owner);
+		await expect(aboutOf(t, payload.accessCode)).resolves.toBeNull();
 	});
 
-	// Tests that an edit collaborator whose admin record is gone is skipped rather than breaking the list.
-	it("skips an author whose admin record no longer exists", async () => {
+	// Tests that a template copy keeps the text, so the original author stays credited.
+	it("is carried over to a template copy", async () => {
 		const t = newTestConvex();
-		const owner = await named(t, "Olive");
-		const editor = await named(t, "Edith");
-		const payload = casePayload({
-			collaborators: [{ adminId: editor._id, access: "edit" }],
-		});
-		await createCase(t, payload, owner);
-		await t.run((ctx) => ctx.db.delete("admins", editor._id));
-		await expect(authorsOf(t, payload.accessCode)).resolves.toEqual([
-			{ name: "Olive", email: "olive@test.caselab.invalid" },
-		]);
+		const owner = await makeAdmin(t);
+		const caseId = await createCase(
+			t,
+			casePayload({ about: "By Olive Owner." }),
+			owner,
+		);
+		const { asUser } = await withAdmin(t, { role: "super" });
+		await expect(
+			asUser.query(api.cases.getTemplate, { caseId }),
+		).resolves.toMatchObject({ about: "By Olive Owner." });
 	});
 
-	// Tests that a super admin who never collaborated is not credited, though they can edit.
-	it("does not list a super admin who is not a collaborator", async () => {
+	// Tests that the length limit is enforced by the server, at the boundary.
+	it("is limited to 600 characters", async () => {
 		const t = newTestConvex();
-		const owner = await named(t, "Olive");
-		await makeAdmin(t, "super");
-		const payload = casePayload();
-		await createCase(t, payload, owner);
-		await expect(authorsOf(t, payload.accessCode)).resolves.toEqual([
-			{ name: "Olive", email: "olive@test.caselab.invalid" },
-		]);
+		const owner = await makeAdmin(t);
+		await createCase(t, casePayload({ about: "a".repeat(600) }), owner);
+		await expect(
+			createCase(t, casePayload({ about: "a".repeat(601) }), owner),
+		).rejects.toThrow("About this case can be at most 600 characters.");
 	});
 });
 
