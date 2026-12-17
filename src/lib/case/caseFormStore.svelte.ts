@@ -9,8 +9,7 @@ import { CaseDraft } from "./caseDraft.svelte.js";
 import { submitCase } from "./submitCase.js";
 
 export type SaveResult =
-	| { ok: true; caseId: string }
-	| { ok: false; error: string };
+	{ ok: true; caseId: string } | { ok: false; error: string };
 
 // Loads a case into a CaseDraft and saves it back, tracking the loading and saving state the case form shows.
 export class CaseFormStore {

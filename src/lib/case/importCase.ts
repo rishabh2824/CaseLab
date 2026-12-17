@@ -4,9 +4,7 @@ import type { CaseInfo, GraphData, Persona, ReferralEdge } from "../types.js";
 export class CaseImportError extends Error {}
 
 type FormFieldElement =
-	| HTMLInputElement
-	| HTMLTextAreaElement
-	| HTMLSelectElement;
+	HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
 
 // Reads the value of the field with the given data-field name, or an empty string if absent.
 function fieldValue(root: ParentNode, field: string): string {
